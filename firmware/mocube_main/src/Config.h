@@ -52,6 +52,11 @@ constexpr int KRS_SERVO_COUNT = 6;  // ICS ID 0..5
 constexpr float KRS_MAX_DEG = 135.0f;
 // setPosWd の指令がこの時間更新されなければ、そのサーボを止める (PC や Wi-Fi が落ちたときの保護)
 constexpr unsigned long KRS_WATCHDOG_MS = 1000;
+// 起動時に全サーボへ書き込むストレッチ (保持力) 1 (柔らかい) .. 127 (硬い)。
+// 書き込みに失敗したサーボは、ICS マネージャーで設定した値のまま動く
+constexpr unsigned int KRS_STRETCH = 60;
+// ストレッチの書き込みを試す回数 (1 台あたり)
+constexpr int KRS_STRETCH_TRIES = 3;
 
 
 // ------------------------------------------------------------

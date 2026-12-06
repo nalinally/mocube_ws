@@ -21,6 +21,10 @@ public:
 
     void begin();
 
+    // 全サーボに config::KRS_STRETCH を書き込む。サーボが起動しきってから呼ぶこと。
+    // 書き込めたサーボの数を返す
+    int applyStretch();
+
     // setPosWd の指令が途絶えたサーボを止める。Wi-Fi が切れている間も呼ぶこと
     void update(unsigned long now);
 

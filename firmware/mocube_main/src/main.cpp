@@ -71,6 +71,8 @@ void setup()
 
     display.update(pcLink, servos, neighbors, millis());
 
+    // サーボの起動を待つため、Wi-Fi の接続のあとで書き込む
+    servos.applyStretch();
     neighbors.begin();
 
     pcLink.onCommand(protocol::command::KRS, [](const protocol::Packet& packet) {

@@ -38,6 +38,22 @@ void ServoController::update(unsigned long now)
     }
 }
 
+int ServoController::applyStretch()
+{
+    int applied = 0;
+    for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
+        bool ok = false;
+        for (int t = 0; t < config::KRS_STRETCH_TRIES && !ok; ++t) {
+            ok = _krs.setStrc(i, config::KRS_STRETCH) != IcsBaseClass::ICS_FALSE;
+        }
+        if (ok) {
+            ++applied;
+        }
+        Serial.printf("KRS stretch %u -> servo %d: %s\n", config::KRS_STRETCH, i, ok ? "ok" : "failed");
+    }
+    return applied;
+}
+
 bool ServoController::isValidId(int servoId)
 {
     return servoId >= 0 && servoId < config::KRS_SERVO_COUNT;
