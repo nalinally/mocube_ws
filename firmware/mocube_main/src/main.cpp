@@ -44,6 +44,16 @@ IdIndicator indicator;
 
 void setup()
 {
+    // サーボは電源が入った瞬間に信号線が High でないと ICS モードで立ち上がらず、
+    // 電源を入れなおすまで指令を受け付けない。サーボは回路の電源と同時に起動するので、
+    // ほかの初期化より先に EN を Low (受信側) にして送信バッファ U3 を信号線から切り離し、
+    // 信号線をプルアップ R3 で High に保つ。
+    // ただし AtomS3 が起動するまでの間は EN が浮くので、これだけでは間に合わない。
+    // 基板の EN_PIN と GND の間に 10kΩ のプルダウンを後付けして直した (2026-12-06)。ここはその補助
+    pinMode(config::KRS_ICS_EN, OUTPUT);
+    digitalWrite(config::KRS_ICS_EN, LOW);
+    servos.begin();
+
     auto cfg = M5.config();
 
     M5.begin(cfg);
@@ -61,7 +71,6 @@ void setup()
 
     display.update(pcLink, servos, neighbors, millis());
 
-    servos.begin();
     neighbors.begin();
 
     pcLink.onCommand(protocol::command::KRS, [](const protocol::Packet& packet) {
