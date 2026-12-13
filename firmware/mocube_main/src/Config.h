@@ -45,7 +45,10 @@ constexpr uint8_t KRS_ICS_EN = G7;
 // ------------------------------------------------------------
 
 constexpr long KRS_BAUDRATE = 115200;
-constexpr int KRS_TIMEOUT_MS = 1000;
+// サーボの返事を待つ時間。サーボは 1 ms 以内に返事をするので十分な余裕がある。
+// 長いと、サーボの電源が入っていないときに指令 1 回ごとに loop がこれだけ止まる
+// (起動時のストレッチ書き込みは 6 台 x 3 回なので、1000 ms だと約 18 秒止まっていた)
+constexpr int KRS_TIMEOUT_MS = 50;
 constexpr int KRS_SERVO_COUNT = 6;  // ICS ID 0..5
 // setPos で受け付ける角度 [deg]。±135 が ICS のポジション 3500..11500 に当たる
 // (回転モードのサーボでは回転の速さと向き。0 で停止)
@@ -57,6 +60,8 @@ constexpr unsigned long KRS_WATCHDOG_MS = 1000;
 constexpr unsigned int KRS_STRETCH = 60;
 // ストレッチの書き込みを試す回数 (1 台あたり)
 constexpr int KRS_STRETCH_TRIES = 3;
+// 起動してからストレッチを書き込むまでに、サーボの起動を待つ時間
+constexpr unsigned long KRS_BOOT_WAIT_MS = 1000;
 
 
 // ------------------------------------------------------------
@@ -96,6 +101,7 @@ constexpr uint16_t UDP_PORT = 5000;
 constexpr unsigned long REGISTER_INTERVAL_MS = 2000;   // ID未取得の間だけ送る
 constexpr unsigned long HEARTBEAT_INTERVAL_MS = 1000;
 constexpr unsigned long PC_TIMEOUT_MS = 3000;          // ACKがこれだけ来なければPC切断扱い
-constexpr unsigned long WIFI_RETRY_DELAY_MS = 1000;    // Wi-Fi切断中のloop待ち
+// サーボの書き込み結果 (SERVO) を送る間隔。結果が変わったときはすぐ送る
+constexpr unsigned long SERVO_REPORT_INTERVAL_MS = 1000;
 
 }  // namespace config

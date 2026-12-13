@@ -54,24 +54,27 @@ main.cpp
 
 ## 起動シーケンス (`setup()`)
 
-1. `M5.begin()`, `Serial.begin(115200)`, 500 ms 待ち
-2. `indicator.begin()` (LED 消灯) → `display.begin()` (画面外バッファの確保) → `display.showConnecting()` → `pcLink.connectWiFi()` — **繋がるまでブロック** (500 ms ごとに `.` を表示)
-3. `display.update()` (ID は `--`)
-4. `servos.begin()` — `Serial1` を RX=G6 / TX=G5 で開いてから ICS ライブラリを初期化
-5. `neighbors.begin()` — IR 受信の割り込み登録、RMT 初期化
-6. `KRS` / `IR` コマンドのハンドラ登録
-7. `pcLink.begin(5000)` — UDP を開き、最初の `REGISTER` を送る
+1. ICS の EN を Low にしてから `servos.begin()` — `Serial1` を RX=G6 / TX=G5 で開いてから ICS ライブラリを初期化
+2. `M5.begin()`, `Serial.begin(115200)`, 500 ms 待ち
+3. `indicator.begin()` (LED 消灯) → `display.begin()` (画面外バッファの確保) → `pcLink.startWiFi()` — **繋がるのを待たない** (Wi-Fi が無くてもセンサを確認できるように。切れたら自動で繋ぎなおす)
+4. `display.update()` (状態画面。WiFi バッジは赤、ID は `--`)
+5. サーボの起動を 1000 ms 待ってから `servos.applyStretch()`
+6. `neighbors.begin()` — IR 受信の割り込み登録、RMT 初期化
+7. `KRS` / `IR` コマンドのハンドラ登録
+8. `pcLink.begin(5000)` — ポートを覚えるだけ。UDP は Wi-Fi に繋がったときに開く
 
 ## メインループ (`loop()`)
 
 ```
 M5.update()
 neighbors.updateReceiver()        ← 毎回。ビーコンを受けたらここから NEIGHBOR を送る
-if Wi-Fi 切断:
-    PC 接続を false にし、LED を消して display.update()、1 秒 delay して return   ← この間ビーコン送信と ID の点滅は止まる
-pcLink.update(now)                ← UDP 1 パケット処理 / REGISTER / HEARTBEAT / ACK タイムアウト
+servos.update(now)                ← setPosWd のウォッチドッグ
+pcLink.update(now)                ← Wi-Fi に繋がった瞬間に UDP を開いて REGISTER。繋がっている間は
+                                     UDP 1 パケット処理 / REGISTER / HEARTBEAT / ACK タイムアウト。
+                                     切断中は PC 接続を false にするだけで、以下の処理は止めない
 display.update(pcLink, servos, now) ← 表示内容が変わっていたら描き直す (最短 100 ms 間隔)
 indicator.update(pcLink.id(), now) ← ID + 1 回点滅 → 消灯、を繰り返す
+reportServoResults(now)           ← サーボの書き込み結果 SERVO を、変わったとき + 1 秒ごとに送る
 neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 ```
 
@@ -80,18 +83,19 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 | REGISTER | 2000 ms | ID 未取得 (`id() < 0`) の間だけ |
 | HEARTBEAT | 1000 ms | 常に |
 | PC タイムアウト | 3000 ms | 最後の `ID` / `ACK` からの経過 |
+| SERVO | 1000 ms | 結果が変わったときはすぐ。起動時のストレッチは Wi-Fi より先に終わるので、送り続けて後から見えるようにする |
 | IR ビーコン | 100 ms | address = 自分の ID (未取得なら 0xFF), command = 0x00 |
 | ID 点滅 1 回 | 250 ms | 前半 125 ms ON / 後半 125 ms OFF。ID + 1 回 (ID 0 なら 1 回) |
 | ID 点滅の区切り | 1000 ms | 点滅のあと消灯して待つ時間 |
-| Wi-Fi 切断時の待ち | 1000 ms | |
 
 ## 各クラスの詳細
 
 ### PcLink
 
-- `connectWiFi()` は `WiFi.begin()` 後、`WL_CONNECTED` になるまで無限ループ (タイムアウトなし)
-- `begin()` で `WiFiUDP::begin(5000)` する。送信も同じソケットからなので送信元ポート = 5000、
+- `startWiFi()` は `WiFi.begin()` するだけで待たない。自動再接続を有効にしている
+- Wi-Fi に初めて繋がったとき `WiFiUDP::begin(5000)` する。送信も同じソケットからなので送信元ポート = 5000、
   PC はそこへ返信してくる
+- Wi-Fi が切れている間の `broadcast()` (NEIGHBOR など) は黙って捨てる
 - ブロードキャスト先は `IP | ~netmask` (例: 192.168.97.255)
 - `update()` は **1 ループで 1 パケットしか読まない**。受信が溜まると処理が遅れる
 - 受信バッファは 255 byte。長いパケットは切り捨て
@@ -109,11 +113,12 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 
 ### ServoController
 
-- `IcsHardSerialClass` を `Serial1` / EN=G7 / 115200 / timeout 1000 ms で持つ
-- `setPos` / `setFree` はライブラリの戻り値 (応答の角度) を見ていない。応答が無いとき
-  ライブラリ内で最大 timeout (1000 ms) ブロックし得て、その間 IR デコードも UDP も止まる
+- `IcsHardSerialClass` を `Serial1` / EN=G7 / 115200 / timeout 50 ms で持つ (サーボが返事をしないとき、指令 1 回ごとにこれだけ止まる)
+- `setPos` / `setFree` / `setStrc` の戻り値が `ICS_FALSE` (返事なし) かどうかをサーボごとに覚える
+  (`stretchResult()` / `commandResult()`)。`main.cpp` の `reportServoResults()` がこれを `SERVO` で PC に送る。
+  応答が無いとライブラリ内で timeout (50 ms) ブロックし、その間 IR デコードも UDP も止まる
 - `setFreeAll` は ICS ID 0..`KRS_SERVO_COUNT`-1 (0..5) に順に `setFree` を送る。
-  応答の無い ID があるとそれぞれ timeout まで待つので、最悪 6 秒止まる
+  応答の無い ID があるとそれぞれ timeout まで待つので、最悪 300 ms 止まる
 - `setPos` は角度 [deg] を受け、`IcsBaseClass::degPos()` で ICS のポジション (7500 + deg × 29.633) に変換する。
   `degPos()` は ±180 まで変換してしまうので、`Config.h` の `KRS_MAX_DEG` (±135 = 3500..11500) を超える指令は捨てる
 - 回転モードのサーボ (EEPROM で設定) には同じ `setPos` で速さと向きを送る (0 で停止)。ファームはモードを区別しない

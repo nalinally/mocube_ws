@@ -9,6 +9,7 @@
 //   NeighborDetector 赤外線ビーコンによる隣接モジュール検出
 //   StatusDisplay    LCD 表示
 //   IdIndicator      インジケータ LED の点滅で ID を表示
+//   (reportServoResults はサーボの書き込み結果を PC に送る)
 //
 // 新しい機能を足すときの基本形:
 //   1. begin() / update(now) / handleCommand(packet) を持つクラスを作る
@@ -42,8 +43,53 @@ StatusDisplay display;
 IdIndicator indicator;
 
 
+// サーボの書き込み結果を 1 文字ずつ並べる (サーボ 0..5 の順)
+static char resultChar(ServoController::Result result)
+{
+    switch (result) {
+    case ServoController::Result::Ok:
+        return 'o';
+    case ServoController::Result::Failed:
+        return 'x';
+    default:
+        return '-';
+    }
+}
+
+// サーボの書き込み結果を PC に送る。結果が変わったときはすぐ、変わらなくても
+// SERVO_REPORT_INTERVAL_MS ごとに送る (起動時のストレッチは Wi-Fi に繋がる前に終わるので、
+// あとから PC を起動しても見えるように送り続ける)
+static void reportServoResults(unsigned long now)
+{
+    static String lastSent;
+    static unsigned long lastSentAt = 0;
+
+    if (!pcLink.isWiFiConnected()) {
+        lastSent = "";  // 繋がったらすぐ送る
+        return;
+    }
+
+    String stretch;
+    String command;
+    for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
+        stretch += resultChar(servos.stretchResult(i));
+        command += resultChar(servos.commandResult(i));
+    }
+    const String packet = protocol::makeServo(pcLink.mac(), stretch, command);
+
+    if (packet == lastSent && now - lastSentAt < config::SERVO_REPORT_INTERVAL_MS) {
+        return;
+    }
+
+    pcLink.broadcast(packet);
+    lastSent = packet;
+    lastSentAt = now;
+}
+
+
 void setup()
 {
+    delay(5000);
     // サーボは電源が入った瞬間に信号線が High でないと ICS モードで立ち上がらず、
     // 電源を入れなおすまで指令を受け付けない。サーボは回路の電源と同時に起動するので、
     // ほかの初期化より先に EN を Low (受信側) にして送信バッファ U3 を信号線から切り離し、
@@ -64,14 +110,14 @@ void setup()
 
     indicator.begin();
     display.begin();
-    display.showConnecting();
-    pcLink.connectWiFi(WIFI_SSID, WIFI_PASSWORD, [] {
-        display.showConnectingProgress();
-    });
+
+    // Wi-Fi は繋がるのを待たない。Wi-Fi が無くても赤外線やサーボの表示を確認できるようにするため
+    pcLink.startWiFi(WIFI_SSID, WIFI_PASSWORD);
 
     display.update(pcLink, servos, neighbors, millis());
 
-    // サーボの起動を待つため、Wi-Fi の接続のあとで書き込む
+    // 以前は Wi-Fi の接続待ちがサーボの起動待ちを兼ねていたので、そのぶん待ってから書き込む
+    delay(config::KRS_BOOT_WAIT_MS);
     servos.applyStretch();
     neighbors.begin();
 
@@ -94,24 +140,16 @@ void loop()
     // Wi-Fi 切断中も止めない (止めるとリングバッファが溢れる)。
     neighbors.updateReceiver();
 
-    // PC とつながらないときこそ必要なので、Wi-Fi の判定より先に呼ぶ
+    // PC とつながらないときこそ必要なので、PC との通信より先に呼ぶ
     servos.update(millis());
-
-    if (!pcLink.isWiFiConnected()) {
-
-        pcLink.handleWiFiLost();
-        indicator.stop();  // 下の delay で点滅が乱れて回数を数え違えるので消しておく
-        display.update(pcLink, servos, neighbors, millis());
-
-        delay(config::WIFI_RETRY_DELAY_MS);
-        return;
-    }
 
     const unsigned long now = millis();
 
+    // Wi-Fi が切れている間は PC 接続状態を落とすだけで、ほかの処理は止めない
     pcLink.update(now);
     display.update(pcLink, servos, neighbors, now);
     indicator.update(pcLink.id(), now);
+    reportServoResults(now);
 
     neighbors.updateBeacon(now);
 

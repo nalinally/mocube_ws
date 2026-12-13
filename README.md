@@ -129,9 +129,12 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 | `REGISTER,<MAC>` | 起動時 + ID 未取得の間 2 秒ごと | 台帳登録、`ID,<id>` を返信 |
 | `HEARTBEAT,<MAC>` | 1 秒ごと | 未登録なら登録、`ACK,<id>` を返信、online に |
 | `NEIGHBOR,<MAC>,<ch>,<address>` | IR ビーコンを受けるたび (1 送信元あたり最大約 10 Hz/面) | 面 `FACES[ch]` の隣接を `address` に更新 |
+| `SERVO,<MAC>,<stretch>,<command>` | 結果が変わったとき + 1 秒ごと | サーボごとの書き込み結果を `/modules` の `servos` に出す。失敗が新しく出たら warning、ストレッチが全台成功になったら info (起動ごとに 1 回) |
 
 - `<MAC>` は `DC:54:75:CB:BF:2C` 形式 (PC 側で大文字化)
 - `<ch>` は 0, 1, 2 (= 面 `u`, `r`, `f`)。`<address>` は相手の ID (uint8、相手が ID 未取得なら 255)
+- `<stretch>` / `<command>` はサーボ 0..5 の順に 1 文字ずつ (`o` = 返事あり / `x` = 返事なし / `-` = まだ書き込んでいない)。
+  `stretch` は起動時のストレッチ、`command` は最後の `setPos` / `setPosWd` / `setFree` の結果 (例: `SERVO,<MAC>,oooxoo,-o-x--`)
 - ブロードキャストなので他のモジュールにも届くが、モジュール側は未知のコマンドとして無視する
 
 ### PC -> モジュール (送信元 IP:ポートへのユニキャスト)
@@ -183,7 +186,7 @@ echo -n "KRS,setPos,0,0" | nc -u -w1 <モジュールのIP> 5000
 
 | 症状 | まず疑うところ |
 |---|---|
-| モジュール画面が `Connecting` のまま | SSID / パスワード (`WifiSecrets.h`)。2.4 GHz の AP か。`PcLink::connectWiFi` は繋がるまで永久に待つ |
+| モジュール画面の WiFi バッジが赤のまま (IP 欄が `No WiFi`) | SSID / パスワード (`WifiSecrets.h`)。2.4 GHz の AP か。Wi-Fi は待たずに起動するので、赤外線とサーボの表示はこの状態でも確認できる |
 | 画面の ID が `--` のまま | PC に REGISTER が届いていない / 返信が届いていない。device_manager が動いているか、PC とモジュールが同じサブネットか、PC の FW で UDP 5000 が開いているか。WSL2 なら mirrored ネットワークモードが必要 (NAT だと LAN のブロードキャストが届かない) |
 | ID は出るが PC バッジが赤のまま | ACK が届いていない (Wi-Fi 品質、PC の FW)。ID の食い違いは ACK で自動的に直る |
 | モジュールの ID が前回と変わった | PC の台帳 (既定 `~/.ros/mocube/devices.json`) を消した / `device_file` で別の台帳を指定した。起動ログ `Loaded N devices from <パス>` を確認 |
@@ -192,7 +195,7 @@ echo -n "KRS,setPos,0,0" | nc -u -w1 <モジュールのIP> 5000
 | receivers の address が 255 | 相手モジュールがまだ ID を取得していない |
 | receivers の address が自分の ID | 自分の IR TX の反射を自分の RX が受けている |
 | 隣接を外しても receivers が古い値のまま | 仕様。隣接情報は上書きされるだけで消えない。`t` (受信時刻) を見て古さを判定する |
-| サーボが動かない | `KRS` パケットが届いているか、ICS 配線 (TX/RX/EN = G5/G6/G7)、サーボ ID (0..5)。画面のサーボ欄は「送った指令」なので動いたかどうかは分からない |
+| サーボが動かない | `ros2 topic echo /modules` の `servos` を見る。`stretch` / `command` が 2 (FAILED) ならサーボから返事が無い: サーボの電源、ICS 配線 (TX/RX/EN = G5/G6/G7)、サーボ ID (0..5)。`command` が 0 のままなら `KRS` パケットが届いていない。画面のサーボ欄は「送った指令」なので動いたかどうかは分からない |
 | device_manager が起動直後に落ちる | `devices.json` が壊れている (JSON エラー)、または UDP 5000 を他のプロセスが使っている (`Address already in use`) |
 
 ## 既知の問題 / 仕様上の注意

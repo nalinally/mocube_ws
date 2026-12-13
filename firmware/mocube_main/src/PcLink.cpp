@@ -2,25 +2,23 @@
 
 #include "Config.h"
 
-void PcLink::connectWiFi(
-    const char* ssid,
-    const char* password,
-    const std::function<void()>& onWaiting)
+void PcLink::startWiFi(const char* ssid, const char* password)
 {
     WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
     WiFi.begin(ssid, password);
 
-    while (WiFi.status() != WL_CONNECTED) {
-        delay(500);
+    Serial.println("WiFi connecting (in background)");
+}
 
-        Serial.print(".");
-        if (onWaiting) {
-            onWaiting();
-        }
-    }
+void PcLink::begin(uint16_t port)
+{
+    _port = port;
+    _mac = WiFi.macAddress();
+}
 
-    Serial.println();
-
+void PcLink::onWiFiConnected()
+{
     Serial.println("WiFi connected!");
 
     Serial.print("IP: ");
@@ -28,15 +26,12 @@ void PcLink::connectWiFi(
 
     Serial.print("MAC: ");
     Serial.println(WiFi.macAddress());
-}
-
-void PcLink::begin(uint16_t port)
-{
-    _port = port;
-    _mac = WiFi.macAddress();
 
     // 送信元ポートもこのポートになるので、PC は同じポートに返信してくる
-    _udp.begin(_port);
+    if (!_udpStarted) {
+        _udp.begin(_port);
+        _udpStarted = true;
+    }
 
     broadcast(protocol::makeRegister(_mac));
     _lastRegister = millis();
@@ -45,11 +40,6 @@ void PcLink::begin(uint16_t port)
 bool PcLink::isWiFiConnected() const
 {
     return WiFi.status() == WL_CONNECTED;
-}
-
-void PcLink::handleWiFiLost()
-{
-    _pcConnected = false;
 }
 
 void PcLink::onCommand(const char* command, CommandHandler handler)
@@ -66,6 +56,21 @@ void PcLink::onCommand(const char* command, CommandHandler handler)
 
 void PcLink::update(unsigned long now)
 {
+    const bool wifi = isWiFiConnected();
+
+    if (wifi && !_wifiWasConnected) {
+        onWiFiConnected();
+    }
+    else if (!wifi && _wifiWasConnected) {
+        Serial.println("WiFi lost");
+    }
+    _wifiWasConnected = wifi;
+
+    if (!wifi) {
+        _pcConnected = false;
+        return;
+    }
+
     receive();
 
     if (_id < 0 &&
@@ -107,6 +112,11 @@ IPAddress PcLink::broadcastAddress() const
 
 void PcLink::broadcast(const String& message)
 {
+    // Wi-Fi が無くても赤外線などは動かすので、送れないときは黙って捨てる
+    if (!_udpStarted || !isWiFiConnected()) {
+        return;
+    }
+
     _udp.beginPacket(broadcastAddress(), _port);
     _udp.print(message);
     _udp.endPacket();

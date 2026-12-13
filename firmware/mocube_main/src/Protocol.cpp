@@ -50,4 +50,9 @@ String makeNeighbor(const String& mac, uint8_t channel, uint8_t address)
            String(channel) + "," + String(address);
 }
 
+String makeServo(const String& mac, const String& stretch, const String& command)
+{
+    return String(command::SERVO) + "," + mac + "," + stretch + "," + command;
+}
+
 }  // namespace protocol

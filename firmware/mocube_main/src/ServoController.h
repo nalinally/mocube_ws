@@ -17,6 +17,13 @@ public:
         Position,  // 角度指令中 (setPos)
     };
 
+    // サーボへの書き込みが返事を受け取れたか
+    enum class Result {
+        NotTried,  // まだ書き込んでいない
+        Ok,
+        Failed,    // KRS_TIMEOUT_MS 以内に返事が無かった (電源が入っていない / 配線 / ID 違い)
+    };
+
     ServoController();
 
     void begin();
@@ -40,6 +47,9 @@ public:
     void handleCommand(const protocol::Packet& packet);
 
     Mode mode(int servoId) const { return _modes[servoId]; }
+    Result stretchResult(int servoId) const { return _stretchResults[servoId]; }
+    // 最後の setPos / setPosWd / setFree の結果
+    Result commandResult(int servoId) const { return _commandResults[servoId]; }
     float position(int servoId) const { return _positions[servoId]; }  // [deg]
 
 private:
@@ -49,6 +59,10 @@ private:
     float _positions[config::KRS_SERVO_COUNT];  // [deg]
     bool _watched[config::KRS_SERVO_COUNT];  // setPosWd の監視中か
     unsigned long _lastUpdate[config::KRS_SERVO_COUNT];  // 監視中の指令を最後に受けた時刻 [ms]
+    Result _stretchResults[config::KRS_SERVO_COUNT];
+    Result _commandResults[config::KRS_SERVO_COUNT];
+
+    static Result toResult(int icsReturn);
 
     static bool isValidId(int servoId);
 };

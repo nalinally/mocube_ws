@@ -12,7 +12,14 @@ ServoController::ServoController()
         _positions[i] = 0.0f;
         _watched[i] = false;
         _lastUpdate[i] = 0;
+        _stretchResults[i] = Result::NotTried;
+        _commandResults[i] = Result::NotTried;
     }
+}
+
+ServoController::Result ServoController::toResult(int icsReturn)
+{
+    return icsReturn == IcsBaseClass::ICS_FALSE ? Result::Failed : Result::Ok;
 }
 
 void ServoController::begin()
@@ -49,6 +56,7 @@ int ServoController::applyStretch()
         if (ok) {
             ++applied;
         }
+        _stretchResults[i] = ok ? Result::Ok : Result::Failed;
         Serial.printf("KRS stretch %u -> servo %d: %s\n", config::KRS_STRETCH, i, ok ? "ok" : "failed");
     }
     return applied;
@@ -67,7 +75,7 @@ bool ServoController::setPosition(int servoId, float deg)
     }
 
     _watched[servoId] = false;
-    _krs.setPos(servoId, IcsBaseClass::degPos(deg));
+    _commandResults[servoId] = toResult(_krs.setPos(servoId, IcsBaseClass::degPos(deg)));
     // Serial.printf("[setPosition] id:%d, pos:%d", servoId, IcsBaseClass::degPos(deg));
     _modes[servoId] = Mode::Position;
     _positions[servoId] = deg;
@@ -91,7 +99,7 @@ bool ServoController::setFree(int servoId)
     }
 
     _watched[servoId] = false;
-    _krs.setFree(servoId);
+    _commandResults[servoId] = toResult(_krs.setFree(servoId));
     _modes[servoId] = Mode::Free;
     return true;
 }

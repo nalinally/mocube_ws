@@ -32,10 +32,6 @@ public:
     // M5.begin() の後に呼ぶ
     void begin();
 
-    // Wi-Fi 接続待ち画面
-    void showConnecting();
-    void showConnectingProgress();
-
     // 表示内容が変わっていれば描き直す (最短 DRAW_INTERVAL_MS 間隔)
     void update(
         const PcLink& link,

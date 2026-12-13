@@ -74,26 +74,6 @@ void StatusDisplay::begin()
     }
 }
 
-void StatusDisplay::showConnecting()
-{
-    M5.Lcd.fillScreen(COLOR_BG);
-
-    M5.Lcd.setTextDatum(textdatum_t::top_left);
-    M5.Lcd.setFont(&fonts::Font4);
-    M5.Lcd.setTextColor(COLOR_WHITE);
-    M5.Lcd.drawString("WiFi", 8, 24);
-
-    M5.Lcd.setFont(&fonts::Font2);
-    M5.Lcd.setTextColor(COLOR_GRAY);
-    M5.Lcd.drawString("Connecting", 8, 56);
-    M5.Lcd.setCursor(8, 76);
-}
-
-void StatusDisplay::showConnectingProgress()
-{
-    M5.Lcd.print(".");
-}
-
 void StatusDisplay::update(
     const PcLink& link,
     const ServoController& servos,

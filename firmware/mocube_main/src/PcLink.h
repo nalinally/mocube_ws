@@ -21,20 +21,17 @@ class PcLink {
 public:
     using CommandHandler = std::function<void(const protocol::Packet&)>;
 
-    // Wi-Fi に繋がるまでブロックする。待機中 500ms ごとに onWaiting を呼ぶ
-    void connectWiFi(
-        const char* ssid,
-        const char* password,
-        const std::function<void()>& onWaiting = nullptr);
+    // Wi-Fi への接続を始める。繋がるのを待たずに戻る (Wi-Fi が無くてもセンサを確認できるように)。
+    // 切れたら自動で繋ぎなおす
+    void startWiFi(const char* ssid, const char* password);
 
-    // UDP を開いて最初の REGISTER を送る (connectWiFi の後に呼ぶ)
+    // ポートを覚える (startWiFi の後に呼ぶ)。UDP は Wi-Fi に繋がったときに開く
     void begin(uint16_t port);
 
-    // 受信1パケットの処理と REGISTER / HEARTBEAT / タイムアウト判定
+    // 毎 loop 呼ぶ。Wi-Fi に繋がった瞬間に UDP を開いて REGISTER を送り、
+    // 繋がっている間は受信1パケットの処理と REGISTER / HEARTBEAT / タイムアウト判定をする。
+    // Wi-Fi が切れている間は PC 接続状態を落とすだけ
     void update(unsigned long now);
-
-    // Wi-Fi 切断時に呼ぶ。PC 接続状態を落とす
-    void handleWiFiLost();
 
     void onCommand(const char* command, CommandHandler handler);
 
@@ -56,6 +53,8 @@ private:
 
     WiFiUDP _udp;
     uint16_t _port = 0;
+    bool _udpStarted = false;
+    bool _wifiWasConnected = false;
 
     String _mac;
     int _id = -1;
@@ -69,6 +68,7 @@ private:
     int _handlerCount = 0;
 
     IPAddress broadcastAddress() const;
+    void onWiFiConnected();
 
     // 1パケット受信して処理。表示更新が必要なら true
     void receive();
