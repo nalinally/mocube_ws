@@ -43,7 +43,9 @@ mocube_ws/
 ├── external/                    # 外部ツール (COLCON_IGNORE 済み)
 │   ├── build_pathfinder.sh
 │   └── modular-robotics/        # Pathfinder (git submodule)
-├── config/fastdds_wsl_mirrored.xml  # Fast DDS の設定 (下の「WSL2 での DDS の設定」を参照)
+├── config/
+│   ├── fastdds_wsl_mirrored.xml # Fast DDS の設定 (上の「WSL2 (mirrored) での DDS の設定」を参照)
+│   └── module_ids.json          # モジュールの MAC -> ID の対応表 (device_manager が読み書きする。git で管理)
 └── src/                         # ROS 2 パッケージ (mocube_sim 以外は git submodule)
     ├── mocube_bridge/           # device_manager ノード (Python)
     ├── mocube_estimator/        # state_estimator ノード (位置推定, Python)
@@ -69,7 +71,7 @@ mocube_ws/
                                   ▼   │
  ┌────────────── PC (ROS 2) ─────────────────────────────┐
  │  device_manager ノード                                │
- │   ├ DeviceRegistry ── devices.json (MAC->ID を永続化) │
+ │   ├ DeviceRegistry ── config/module_ids.json (MAC->ID)│
  │   ├ publish ──> /modules (Modules.msg, 100 Hz)        │
  │   └ subscribe <── /servo_commands (ServoCommands)     │
  └───────────────────────────────────────────────────────┘
@@ -194,14 +196,14 @@ echo -n "KRS,setPos,0,0" | nc -u -w1 <モジュールのIP> 5000
 | モジュール画面の WiFi バッジが赤のまま (IP 欄が `No WiFi`) | SSID / パスワード (`WifiSecrets.h`)。2.4 GHz の AP か。Wi-Fi は待たずに起動するので、赤外線とサーボの表示はこの状態でも確認できる |
 | 画面の ID が `--` のまま | PC に REGISTER が届いていない / 返信が届いていない。device_manager が動いているか、PC とモジュールが同じサブネットか、PC の FW で UDP 5000 が開いているか。WSL2 なら mirrored ネットワークモードが必要 (NAT だと LAN のブロードキャストが届かない) |
 | ID は出るが PC バッジが赤のまま | ACK が届いていない (Wi-Fi 品質、PC の FW)。ID の食い違いは ACK で自動的に直る |
-| モジュールの ID が前回と変わった | PC の台帳 (既定 `~/.ros/mocube/devices.json`) を消した / `device_file` で別の台帳を指定した。起動ログ `Loaded N devices from <パス>` を確認 |
+| モジュールの ID が前回と変わった | 対応表 `config/module_ids.json` を pull していない / 消した / `device_file` で別のファイルを指定した。起動ログ `Loaded N devices from <パス>` を確認 |
 | `/modules` で online が true/false を行き来する | HEARTBEAT の取りこぼし (Wi-Fi 品質)。PC 側 timeout 3 秒 / 送信 1 秒なので 3 回連続で落ちると offline |
 | receivers の address がずっと -1 | 隣接モジュールのビーコンが届いていない。IR の向き・距離、相手の TX (G1)、自分の RX ピン (G8/G38/G39)。モジュール画面の赤外線欄 (`u:` `r:` `f:`) が緑になるか、シリアルモニタに `IR RX` ログが出ているか |
 | receivers の address が 255 | 相手モジュールがまだ ID を取得していない |
 | receivers の address が自分の ID | 自分の IR TX の反射を自分の RX が受けている |
 | 隣接を外しても receivers が古い値のまま | 仕様。隣接情報は上書きされるだけで消えない。`t` (受信時刻) を見て古さを判定する |
 | サーボが動かない | `ros2 topic echo /modules` の `servos` を見る。`stretch` / `command` が 2 (FAILED) ならサーボから返事が無い: サーボの電源、ICS 配線 (TX/RX/EN = G5/G6/G7)、サーボ ID (0..5)。`command` が 0 のままなら `KRS` パケットが届いていない。画面のサーボ欄は「送った指令」なので動いたかどうかは分からない |
-| device_manager が起動直後に落ちる | `devices.json` が壊れている (JSON エラー)、または UDP 5000 を他のプロセスが使っている (`Address already in use`) |
+| device_manager が起動直後に落ちる | `config/module_ids.json` が壊れている (JSON エラー、ID の重複)、または UDP 5000 を他のプロセスが使っている (`Address already in use`) |
 
 ## 既知の問題 / 仕様上の注意
 
@@ -209,7 +211,7 @@ echo -n "KRS,setPos,0,0" | nc -u -w1 <モジュールのIP> 5000
   device_manager では期限切れの処理をしない。`/modules` を読んで各モジュールの接続状態を推定するノードを
   別に作る予定で、「ある時刻より古い情報は無視する」判断はそのノードで `t` を見て行う方針のため
   (device_manager は受けた生の情報をそのまま流す役に留める)
-- ID の正本は PC の台帳。台帳を消すと、モジュールは次の ACK で新しく払い出された ID に切り替わる
+- ID の正本は WS の `config/module_ids.json` (git で管理するので、どの PC でも同じ ID になる)。消すと、モジュールは次の ACK で新しく払い出された ID に切り替わる
   (前回と同じ ID になる保証はない)
-- `devices.json` は新しいモジュールを登録したときだけ保存される。中の `addr` / `last_seen` / `online` は保存時点の値で、起動時には読まれない
+- `config/module_ids.json` は新しいモジュールを登録したときだけ device_manager が書き足す。**書き足されたらコミットして push する** (別の PC で同時に別のモジュールを登録すると ID がぶつかる)
 - Wi-Fi のパスワードは過去の commit 履歴には残っている
