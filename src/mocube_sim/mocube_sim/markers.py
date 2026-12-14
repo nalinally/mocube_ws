@@ -3,6 +3,8 @@ RViz 用のマーカーを作る.
 
 - 本当の位置: 塗りつぶした立方体と ID の文字。止まっているものは灰色、動いているものは橙、ID0 は濃い灰色
 - 推定の位置 (/module_states): 立方体の枠線。本当の位置とのずれが目で見える
+- 実機 (estimate_viz): 本当の位置が無いので、推定の位置を立方体で描く。オフラインのモジュールは赤、
+  オンラインだが位置がまだ決まっていないモジュールは離れた待機列に半透明の黄で描く
 """
 
 from itertools import product
@@ -16,6 +18,8 @@ FIXED = ColorRGBA(r=0.35, g=0.37, b=0.40, a=0.9)
 MOVING = ColorRGBA(r=1.0, g=0.55, b=0.1, a=0.95)
 TEXT = ColorRGBA(r=1.0, g=1.0, b=1.0, a=1.0)
 ESTIMATE = ColorRGBA(r=0.1, g=0.8, b=1.0, a=1.0)
+OFFLINE = ColorRGBA(r=0.85, g=0.2, b=0.2, a=0.9)
+UNPLACED = ColorRGBA(r=0.95, g=0.85, b=0.2, a=0.4)
 
 MOVING_SPEED = 1e-5  # これより速ければ動いているとみなす [m/s]
 
@@ -31,14 +35,24 @@ def _cube_edges(half):
     return edges
 
 
-def true_markers(positions, velocities, edge_length, frame_id, stamp):
-    """本当の位置 {ID: [x, y, z]} から、立方体と ID の文字のマーカーを作る."""
+def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=(), ns='true',
+                 unplaced=()):
+    """
+    位置 {ID: [x, y, z]} から、立方体と ID の文字のマーカーを作る.
+
+    シミュレータでは本当の位置、実機 (estimate_viz) では推定の位置を渡す。
+    offline の ID は赤、unplaced の ID は半透明の黄で描く。ns は立方体のマーカーの名前空間 (RViz で表示を切り替える単位)。
+    """
     markers = []
     size = edge_length * 0.96  # 隣どうしの境目が見えるよう少し小さく
     for module_id, position in sorted(positions.items()):
         center = Point(x=float(position[0]), y=float(position[1]), z=float(position[2]))
         speed = float(sum(v * v for v in velocities.get(module_id, (0.0, 0.0, 0.0))) ** 0.5)
-        if speed > MOVING_SPEED:
+        if module_id in unplaced:
+            color = UNPLACED
+        elif module_id in offline:
+            color = OFFLINE
+        elif speed > MOVING_SPEED:
             color = MOVING
         elif module_id == 0:
             color = FIXED
@@ -48,7 +62,7 @@ def true_markers(positions, velocities, edge_length, frame_id, stamp):
         cube = Marker()
         cube.header.frame_id = frame_id
         cube.header.stamp = stamp
-        cube.ns = 'true'
+        cube.ns = ns
         cube.id = module_id
         cube.type = Marker.CUBE
         cube.action = Marker.ADD

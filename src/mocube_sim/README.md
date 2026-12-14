@@ -76,6 +76,54 @@ RViz の表示 (`rviz/mocube_sim.rviz`):
 
 マーカーは `/sim/markers` (`visualization_msgs/MarkerArray`) に `true_state_period` ごとに出します。
 
+### 実機で RViz を見る (`real.launch.py`)
+
+実機には本当の位置が無いので、推定 (`/module_states`) を立方体で描きます。
+描くのは `estimate_viz` ノードで、`/estimate/markers` に出します。
+
+```bash
+ros2 launch mocube_sim real.launch.py record:=true
+ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json   # 計画も実行する (実機が動く)
+```
+
+起動するもの: `device_manager`、`state_estimator`、`move_server`、`estimate_viz`、RViz、
+`plan_executor` (`run_plan:=true` のとき)、`ros2 bag record` (`record:=true` のとき)。
+
+| 引数 | 既定値 | 内容 |
+|---|---|---|
+| `plan_file` | 空 | 計画の JSON (絶対パス)。`run_plan:=true` のときだけ使う |
+| `run_plan` | false | `plan_executor` を起動するか。実機が動くので既定は false |
+| `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
+| `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
+| `speed_gain_mm` | 0.2 | `state_estimator` の速度係数 [mm/s/deg] |
+| `device_manager` | true | `device_manager` を起動するか。別に起動しているなら false (UDP 5000 を取り合う) |
+| `rviz` | true | RViz を起動するか |
+| `record` | false | rosbag に記録するか |
+| `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この下に `<年月日_時分秒>/` を作る |
+
+RViz の表示 (`rviz/mocube_real.rviz`):
+
+| 表示 | 意味 |
+|---|---|
+| 灰色の立方体 | 推定の位置 (止まっている)。濃い灰色が ID0 |
+| 橙の立方体 | 推定の位置 (動いている。前回の `/module_states` からの変化で判断) |
+| 赤の立方体 | オフライン (`/modules` の `online` が false) |
+| 半透明の黄の立方体 | オンラインだが位置がまだ決まっていない (ID0 側から赤外線でたどれていない)。構造から離れた -y 側の待機列に並べるだけで、本当の位置ではない |
+| 白い数字 | ID |
+| TF (既定で非表示) | 推定の `mocube_<ID>` |
+
+記録するトピック: `/modules`、`/servo_commands`、`/module_states`、`/estimate/markers`、`/tf`、`/rosout`。
+
+#### 記録した rosbag を見る (`replay.launch.py`)
+
+```bash
+ros2 launch mocube_sim replay.launch.py bag:=$HOME/.ros/mocube/bags/20261214_153000
+ros2 launch mocube_sim replay.launch.py bag:=$(ls -d ~/.ros/mocube/bags/*/ | tail -1) rate:=2.0  # 最新を 2 倍速で
+```
+
+RViz を開き、`play_delay` (既定 3 秒) 後に再生します。推定は記録したものをそのまま流し、計算し直しません。
+ほかのノードと混ざらないよう、`real.launch.py` は止めてから使います。
+
 ### 本当の位置を見る・動かす
 
 ```bash
@@ -142,10 +190,14 @@ ros2 service call /sim/set_grid_positions mocube_msgs/srv/SetGridPositions \
 |---|---|
 | `firmware.py` | ファームの `ServoController` の写し (パケットの解釈とウォッチドッグ) |
 | `world.py` | 本体 (`World`)。本当の位置、赤外線、台帳。ROS に依存しないので単体テストできる |
-| `markers.py` | RViz 用のマーカー |
+| `markers.py` | RViz 用のマーカー (`module_sim` と `estimate_viz` で共用) |
+| `estimate_viz.py` | ROS ノード。実機用。推定 (`/module_states`) を立方体で `/estimate/markers` に出す |
 | `module_sim.py` | ROS ノード |
 | `launch/demo.launch.py` | 全体を起動して RViz で見る |
+| `launch/real.launch.py` | 実機版。`device_manager` から RViz まで起動し、rosbag に記録できる |
+| `launch/replay.launch.py` | 記録した rosbag を RViz で見る |
 | `rviz/mocube_sim.rviz` | RViz の設定 |
+| `rviz/mocube_real.rviz` | RViz の設定 (実機・再生用) |
 
 ```bash
 colcon test --packages-select mocube_sim && colcon test-result --verbose

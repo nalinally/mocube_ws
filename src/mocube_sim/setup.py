@@ -30,6 +30,7 @@ setup(
     entry_points={
         'console_scripts': [
             'module_sim = mocube_sim.module_sim:main',
+            'estimate_viz = mocube_sim.estimate_viz:main',
         ],
     },
 )

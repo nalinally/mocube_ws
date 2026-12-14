@@ -49,7 +49,7 @@ mocube_ws/
     ├── mocube_estimator/        # state_estimator ノード (位置推定, Python)
     ├── mocube_planner/          # 変形計画と plan_executor ノード (Python)
     ├── mocube_executor/         # 1 手を実行する move_server ノード (Python)
-    ├── mocube_sim/              # device_manager と実機の代わりのシミュレータ module_sim (Python)
+    ├── mocube_sim/              # device_manager と実機の代わりのシミュレータ module_sim、RViz 表示と launch (Python)
     └── mocube_msgs/             # メッセージ定義
 ```
 
@@ -109,6 +109,11 @@ ros2 run mocube_bridge servo_teleop   # キー操作でサーボを手動で動�
 ros2 run mocube_estimator state_estimator  # 位置推定 (/module_states と TF に出す)
 ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変形の実行 (すぐにサーボが回る)
 ```
+
+実機で位置推定の結果を RViz で見るときは、上の device_manager・state_estimator・move_server と RViz を
+`ros2 launch mocube_sim real.launch.py record:=true` でまとめて起動できます。`record:=true` なら rosbag に記録し、
+あとで `ros2 launch mocube_sim replay.launch.py bag:=<記録のディレクトリ>` で RViz に流して見られます
+([src/mocube_sim/README.md](src/mocube_sim/README.md) の「実機で RViz を見る」)。`./tmux.sh` の `real` window にも入っています。
 
 実機なしで試すときは `device_manager` の代わりに `ros2 run mocube_sim module_sim --ros-args -p layout_file:=plan.json` を使います
 ([src/mocube_sim/README.md](src/mocube_sim/README.md))。
