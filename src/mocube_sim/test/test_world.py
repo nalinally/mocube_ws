@@ -16,17 +16,17 @@ def run(world, until, dt=0.01):
 
 
 def make_world(layout=None, **kwargs):
-    return World(layout or {0: (0, 0, 0), 1: (1, 0, 0)}, EDGE, GAIN, 0.0, **kwargs)
+    return World(layout or {0: (0, 0, 0), 1: (0, 1, 0)}, EDGE, GAIN, 0.0, **kwargs)
 
 
 def test_servo_moves_neighbor_with_own_speed_gain():
     world = make_world()
-    # 0 の r 面 (サーボ 1) の正回転で、+x 側の 1 が +y に動く
+    # 0 の r 面 (サーボ 1) の正回転で、+y 側の 1 が +x に動く
     world.send(0, b'KRS,setPos,1,10')
     run(world, 2.0)
     position = world.positions()[1]
-    assert position[1] == pytest.approx(0.02, abs=1e-6)
-    assert position[0] == pytest.approx(EDGE)
+    assert position[0] == pytest.approx(0.02, abs=1e-6)
+    assert position[1] == pytest.approx(EDGE)
     assert np.allclose(world.positions()[0], 0.0)
 
 
@@ -35,14 +35,14 @@ def test_free_and_stop_do_not_move():
     world.send(0, b'KRS,setPos,1,0')
     world.send(1, b'KRS,setFree,4')
     run(world, 1.0)
-    assert np.allclose(world.positions()[1], (EDGE, 0, 0))
+    assert np.allclose(world.positions()[1], (0, EDGE, 0))
 
 
 def test_watchdog_stops_motion():
     world = make_world()
     world.send(0, b'KRS,setPosWd,1,10')
     run(world, 3.0)
-    assert world.positions()[1][1] == pytest.approx(0.01, abs=2e-4)
+    assert world.positions()[1][0] == pytest.approx(0.01, abs=2e-4)
 
 
 def test_ir_received_only_by_negative_side_when_aligned():
@@ -65,9 +65,9 @@ def test_ir_stops_when_offset_exceeds_range():
 
 
 def test_ir_received_again_at_next_cell():
-    layout = {0: (0, 0, 0), 1: (0, 1, 0), 2: (1, 0, 0)}
+    layout = {0: (0, 0, 0), 1: (1, 0, 0), 2: (0, 1, 0)}
     world = make_world(layout)
-    # 0 の r サーボで 2 を +y へ 1 マス (113.1 mm を 100 mm/s)。
+    # 0 の r サーボで 2 を +x へ 1 マス (113.1 mm を 100 mm/s)。
     # 途中から接する 1 の r サーボも同じ向きに回す (計画と同じ)
     world.send(0, b'KRS,setPos,1,100')
     world.send(1, b'KRS,setPos,1,100')
@@ -105,8 +105,8 @@ def test_set_grid_positions():
 
 def test_load_layout(tmp_path):
     plan = tmp_path / 'plan.json'
-    plan.write_text(json.dumps({'initial': {'0': [0, 0, 0], '1': [1, 0, 0]}, 'steps': []}))
-    assert load_layout(str(plan)) == {0: (0, 0, 0), 1: (1, 0, 0)}
+    plan.write_text(json.dumps({'initial': {'0': [0, 0, 0], '1': [0, 1, 0]}, 'steps': []}))
+    assert load_layout(str(plan)) == {0: (0, 0, 0), 1: (0, 1, 0)}
     layout = tmp_path / 'layout.yaml'
     layout.write_text('0: [0, 0, 0]\n3: [0, 0, 1]\n')
     assert load_layout(str(layout)) == {0: (0, 0, 0), 3: (0, 0, 1)}
