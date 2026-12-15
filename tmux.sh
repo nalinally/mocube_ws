@@ -12,9 +12,10 @@
 #            右下 = 本当の位置 (/sim/true_states) の echo。計画は $PLAN (既定は l_wall_to_floor)。
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
 #   real   : 実機で RViz を見る (demo.launch.py の実機版)
-#            左 = device_manager・state_estimator・move_server・estimate_viz・RViz の launch (rosbag に記録) /
+#            左上 = state_estimator・move_server・estimate_viz・RViz の launch (rosbag に記録, device_manager:=false) /
+#            左下 = device_manager (Ctrl+C で止めるとログのタイトルを聞かれる) /
 #            右上 = plan_executor / 右中 = 推定 (/module_states) の echo / 右下 = 最新の rosbag を RViz で再生。
-#            launch に device_manager が入っているので、ros window の device_manager とは同時に起動しない。
+#            ros window の device_manager とは同時に起動しない (同じ UDP ポートを使う)。
 #            再生は launch を止めてから。rosbag は ~/.ros/mocube/bags/<日時>/
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
@@ -76,10 +77,12 @@ REAL_MAIN=$(tmux new-window -t "$SESSION" -n real -c "$WS" -P -F '#{pane_id}')
 REAL_PLAN_PANE=$(tmux split-window -t "$REAL_MAIN" -h -c "$WS" -P -F '#{pane_id}')
 REAL_ECHO=$(tmux split-window -t "$REAL_PLAN_PANE" -v -c "$WS" -P -F '#{pane_id}')
 REAL_REPLAY=$(tmux split-window -t "$REAL_ECHO" -v -c "$WS" -P -F '#{pane_id}')
-for pane in "$REAL_MAIN" "$REAL_PLAN_PANE" "$REAL_ECHO" "$REAL_REPLAY"; do
+REAL_DM=$(tmux split-window -t "$REAL_MAIN" -v -c "$WS" -P -F '#{pane_id}')
+for pane in "$REAL_MAIN" "$REAL_DM" "$REAL_PLAN_PANE" "$REAL_ECHO" "$REAL_REPLAY"; do
     tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN && clear" Enter
 done
-tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true'
+tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true device_manager:=false'
+tmux send-keys -t "$REAL_DM" 'ros2 run mocube_bridge device_manager'
 tmux send-keys -t "$REAL_PLAN_PANE" \
     'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
 tmux send-keys -t "$REAL_ECHO" 'ros2 topic echo /module_states'
