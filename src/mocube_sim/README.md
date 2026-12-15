@@ -115,7 +115,7 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `speed_gain_mm` | 0.2 | `state_estimator` の速度係数 [mm/s/deg] |
 | `rviz` | true | RViz を起動するか |
 | `current_limit` | 6 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、6 ≒ 0.6 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
-| `plotjuggler` | true | PlotJuggler を起動するか |
+| `plotjuggler` | false | PlotJuggler を起動するか |
 | `record` | false | rosbag に記録するか |
 | `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この直下に `<年月日_時分秒>.mcap` を置く |
 | `title` | 空 | rosbag と `device_manager` のログの名前につけるタイトル。空なら終了時に聞く |
@@ -133,7 +133,8 @@ RViz の表示 (`rviz/mocube_real.rviz`):
 
 記録するトピック: `/modules`、`/servo_commands`、`/module_states`、`/estimate/markers`、`/tf`、`/rosout`。
 
-PlotJuggler は `plotjuggler_live` で、`plotjuggler/mocube.xml` のレイアウトで開きます。
+PlotJuggler は既定では開きません (`plotjuggler:=true` で開く)。自分で開くときは `ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml` (tmux の `real`・`sim` window の右下に入力済み)。
+`plotjuggler_live` は `plotjuggler/mocube.xml` のレイアウトで開きます。
 「Start Streaming?」に **Yes** で ROS2 Topic Subscriber を始めます。topic を選ぶ画面が出たら `/modules` を確かめて OK (URL は要らない)。
 No を押したり、PlotJuggler を自分で開いてからレイアウトを読んだりすると、まだ届いていない系列がグラフから消える
 (PlotJuggler 3.17 の動き。「Can't find one or more curves」の警告が出る)。

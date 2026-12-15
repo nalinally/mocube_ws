@@ -2,7 +2,7 @@
 実機で計画を実行し、位置推定の結果を RViz で見る (demo.launch.py の実機版).
 
 起動するもの: device_manager, state_estimator, move_server, estimate_viz, rviz2,
-             PlotJuggler (plotjuggler:=false で起動しない。plotjuggler/mocube.xml のレイアウトで開き、
+             PlotJuggler (plotjuggler:=true のときだけ。plotjuggler/mocube.xml のレイアウトで開き、
              「Start Streaming?」に Yes で ROS2 Topic Subscriber を始める。topic は /modules で OK),
              plan_executor (run_plan:=true のとき、plan_delay 秒後),
              rosbag の記録 (record:=true のとき)
@@ -189,7 +189,7 @@ def generate_launch_description():
             'current_limit', default_value='6',
             description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
         DeclareLaunchArgument(
-            'plotjuggler', default_value='true', description='PlotJuggler を起動するか'),
+            'plotjuggler', default_value='false', description='PlotJuggler を起動するか'),
         DeclareLaunchArgument(
             'record', default_value='false', description='rosbag に記録するか'),
         DeclareLaunchArgument(
