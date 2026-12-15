@@ -6,18 +6,17 @@
 #
 # window:
 #   claude : Claude Code
-#   ros    : 左上 = device_manager / 左下 = servo_teleop / 右上 = /modules の echo / 右下 = PlotJuggler (mocube_sim/plotjuggler/mocube.xml のレイアウトで /modules をライブで見る)
+#   real   : 実機 (demo.launch.py の実機版)
+#            左上 = device_manager・state_estimator・move_server・estimate_viz・RViz の launch
+#                   (PlotJuggler は開かないので右下で自分で開く)。Ctrl+C で止めるとタイトルを聞かれ、
+#                   rosbag と device_manager のログの名前につく。rosbag は ~/.ros/mocube/bags/[<タイトル>_]<日時>.mcap /
+#            左下 = colcon build / 右上 = plan_executor / 右中 = servo_teleop /
+#            右下 (小) = PlotJuggler (mocube_sim/plotjuggler/mocube.xml のレイアウトで /modules をライブで見る)
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
-#            左 = module_sim・state_estimator・move_server・RViz の launch / 右上 = plan_executor /
-#            右下 = 本当の位置 (/sim/true_states) の echo。計画は $PLAN (既定は l_wall_to_floor)。
+#            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
+#            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
+#            計画は $PLAN (既定は l_wall_to_floor)。
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
-#   real   : 実機で RViz を見る (demo.launch.py の実機版)
-#            左 = device_manager・state_estimator・move_server・estimate_viz・RViz の launch。
-#                 Ctrl+C で止めるとタイトルを聞かれ、rosbag と device_manager のログの名前につく /
-#            右上 = plan_executor / 右中 = 推定 (/module_states) の echo / 右下 = 最新の rosbag を RViz と PlotJuggler で再生。
-#            launch は PlotJuggler も開く (plotjuggler:=false で開かない)。
-#            ros window の device_manager とは同時に起動しない (同じ UDP ポートを使う)。
-#            再生は launch を止めてから。rosbag は ~/.ros/mocube/bags/[<タイトル>_]<日時>.mcap
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
 #   memo   : 落書き用
@@ -45,49 +44,42 @@ fi
 tmux new-session -d -s "$SESSION" -n claude -c "$WS"
 tmux send-keys -t "$SESSION:claude" "claude" Enter
 
-# ---- ros ----
+# ---- real ----
 # ペインはユーザーの pane-base-index に依存しないよう ID で扱う
-ROS_MAIN=$(tmux new-window -t "$SESSION" -n ros -c "$WS" -P -F '#{pane_id}')
-ROS_ECHO=$(tmux split-window -t "$ROS_MAIN" -h -c "$WS" -P -F '#{pane_id}')
-ROS_PLOT=$(tmux split-window -t "$ROS_ECHO" -v -c "$WS" -P -F '#{pane_id}')
-ROS_TELEOP=$(tmux split-window -t "$ROS_MAIN" -v -c "$WS" -P -F '#{pane_id}')
-for pane in "$ROS_MAIN" "$ROS_TELEOP" "$ROS_ECHO" "$ROS_PLOT"; do
-    tmux send-keys -t "$pane" "source install/setup.bash && clear" Enter
+REAL_MAIN=$(tmux new-window -t "$SESSION" -n real -c "$WS" -P -F '#{pane_id}')
+REAL_PLAN_PANE=$(tmux split-window -t "$REAL_MAIN" -h -c "$WS" -P -F '#{pane_id}')
+REAL_TELEOP=$(tmux split-window -t "$REAL_PLAN_PANE" -v -c "$WS" -P -F '#{pane_id}')
+REAL_PLOT=$(tmux split-window -t "$REAL_TELEOP" -v -l 6 -c "$WS" -P -F '#{pane_id}')
+REAL_BUILD=$(tmux split-window -t "$REAL_MAIN" -v -l 30% -c "$WS" -P -F '#{pane_id}')
+for pane in "$REAL_MAIN" "$REAL_BUILD" "$REAL_PLAN_PANE" "$REAL_TELEOP" "$REAL_PLOT"; do
+    tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN && clear" Enter
 done
-tmux send-keys -t "$ROS_MAIN" "ros2 run mocube_bridge device_manager"
-tmux send-keys -t "$ROS_TELEOP" "ros2 run mocube_bridge servo_teleop"
-tmux send-keys -t "$ROS_ECHO" "ros2 topic echo /modules"
-tmux send-keys -t "$ROS_PLOT" \
+tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true'
+tmux send-keys -t "$REAL_BUILD" "colcon build && source install/setup.bash"
+tmux send-keys -t "$REAL_PLAN_PANE" \
+    'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
+tmux send-keys -t "$REAL_TELEOP" "ros2 run mocube_bridge servo_teleop"
+tmux send-keys -t "$REAL_PLOT" \
     "ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml"
 
 # ---- sim ----
 SIM_MAIN=$(tmux new-window -t "$SESSION" -n sim -c "$WS" -P -F '#{pane_id}')
 SIM_PLAN_PANE=$(tmux split-window -t "$SIM_MAIN" -h -c "$WS" -P -F '#{pane_id}')
 SIM_ECHO=$(tmux split-window -t "$SIM_PLAN_PANE" -v -c "$WS" -P -F '#{pane_id}')
-for pane in "$SIM_MAIN" "$SIM_PLAN_PANE" "$SIM_ECHO"; do
+SIM_PLOT=$(tmux split-window -t "$SIM_ECHO" -v -l 6 -c "$WS" -P -F '#{pane_id}')
+SIM_BUILD=$(tmux split-window -t "$SIM_MAIN" -v -l 30% -c "$WS" -P -F '#{pane_id}')
+for pane in "$SIM_MAIN" "$SIM_BUILD" "$SIM_PLAN_PANE" "$SIM_ECHO" "$SIM_PLOT"; do
     tmux send-keys -t "$pane" \
         "source install/setup.bash && export ROS_DOMAIN_ID=$SIM_DOMAIN PLAN=$SIM_PLAN && clear" Enter
 done
 tmux send-keys -t "$SIM_MAIN" \
     'ros2 launch mocube_sim demo.launch.py plan_file:=$PLAN ir_range:=0.02 run_plan:=false'
+tmux send-keys -t "$SIM_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$SIM_PLAN_PANE" \
     'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
 tmux send-keys -t "$SIM_ECHO" 'ros2 topic echo /sim/true_states'
-
-# ---- real ----
-REAL_MAIN=$(tmux new-window -t "$SESSION" -n real -c "$WS" -P -F '#{pane_id}')
-REAL_PLAN_PANE=$(tmux split-window -t "$REAL_MAIN" -h -c "$WS" -P -F '#{pane_id}')
-REAL_ECHO=$(tmux split-window -t "$REAL_PLAN_PANE" -v -c "$WS" -P -F '#{pane_id}')
-REAL_REPLAY=$(tmux split-window -t "$REAL_ECHO" -v -c "$WS" -P -F '#{pane_id}')
-for pane in "$REAL_MAIN" "$REAL_PLAN_PANE" "$REAL_ECHO" "$REAL_REPLAY"; do
-    tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN && clear" Enter
-done
-tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true'
-tmux send-keys -t "$REAL_PLAN_PANE" \
-    'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
-tmux send-keys -t "$REAL_ECHO" 'ros2 topic echo /module_states'
-tmux send-keys -t "$REAL_REPLAY" \
-    'ros2 launch mocube_sim replay.launch.py bag:=$(ls -t ~/.ros/mocube/bags/*.mcap | head -1)'
+tmux send-keys -t "$SIM_PLOT" \
+    "ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml"
 
 # ---- pio ----
 PIO_MAIN=$(tmux new-window -t "$SESSION" -n pio -c "$FW" -P -F '#{pane_id}')
