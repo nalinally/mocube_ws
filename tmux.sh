@@ -6,7 +6,7 @@
 #
 # window:
 #   claude : Claude Code
-#   ros    : 左上 = device_manager / 左下 = servo_teleop / 右上 = /modules の echo / 右下 = colcon build
+#   ros    : 左上 = device_manager / 左下 = servo_teleop / 右上 = /modules の echo / 右下 = PlotJuggler (ライブの topic か rosbag の .mcap をグラフにする)
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
 #            左 = module_sim・state_estimator・move_server・RViz の launch / 右上 = plan_executor /
 #            右下 = 本当の位置 (/sim/true_states) の echo。計画は $PLAN (既定は l_wall_to_floor)。
@@ -48,15 +48,15 @@ tmux send-keys -t "$SESSION:claude" "claude" Enter
 # ペインはユーザーの pane-base-index に依存しないよう ID で扱う
 ROS_MAIN=$(tmux new-window -t "$SESSION" -n ros -c "$WS" -P -F '#{pane_id}')
 ROS_ECHO=$(tmux split-window -t "$ROS_MAIN" -h -c "$WS" -P -F '#{pane_id}')
-ROS_BUILD=$(tmux split-window -t "$ROS_ECHO" -v -c "$WS" -P -F '#{pane_id}')
+ROS_PLOT=$(tmux split-window -t "$ROS_ECHO" -v -c "$WS" -P -F '#{pane_id}')
 ROS_TELEOP=$(tmux split-window -t "$ROS_MAIN" -v -c "$WS" -P -F '#{pane_id}')
-for pane in "$ROS_MAIN" "$ROS_TELEOP" "$ROS_ECHO" "$ROS_BUILD"; do
+for pane in "$ROS_MAIN" "$ROS_TELEOP" "$ROS_ECHO" "$ROS_PLOT"; do
     tmux send-keys -t "$pane" "source install/setup.bash && clear" Enter
 done
 tmux send-keys -t "$ROS_MAIN" "ros2 run mocube_bridge device_manager"
 tmux send-keys -t "$ROS_TELEOP" "ros2 run mocube_bridge servo_teleop"
 tmux send-keys -t "$ROS_ECHO" "ros2 topic echo /modules"
-tmux send-keys -t "$ROS_BUILD" "colcon build && source install/setup.bash"
+tmux send-keys -t "$ROS_PLOT" "ros2 run plotjuggler plotjuggler"
 
 # ---- sim ----
 SIM_MAIN=$(tmux new-window -t "$SESSION" -n sim -c "$WS" -P -F '#{pane_id}')
