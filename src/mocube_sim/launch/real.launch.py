@@ -2,18 +2,31 @@
 実機で計画を実行し、位置推定の結果を RViz で見る (demo.launch.py の実機版).
 
 起動するもの: device_manager, state_estimator, move_server, estimate_viz, rviz2,
+             PlotJuggler (plotjuggler:=false で起動しない。plotjuggler/mocube.xml のレイアウトで開き、
+             「Start Streaming?」に Yes で ROS2 Topic Subscriber を始める。topic は /modules で OK),
              plan_executor (run_plan:=true のとき、plan_delay 秒後),
-             ros2 bag record (record:=true のとき)
+             rosbag の記録 (record:=true のとき)
 
   ros2 launch mocube_sim real.launch.py
   ros2 launch mocube_sim real.launch.py record:=true                       # rosbag に記録
+  ros2 launch mocube_sim real.launch.py record:=true title:=電流の確認       # タイトルを聞かない
   ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json
 
-記録した rosbag は replay.launch.py で RViz に流して見られる。
+rosbag は <bag_dir>/<年月日_時分秒>.mcap に記録する (ディレクトリにせず 1 ファイル)。
+Ctrl+C で全部が止まったあと、端末でタイトルを聞き、次の 2 つの名前の先頭に <タイトル>_ をつける
+(title:= を渡せば聞かずにそれをつける。空のまま Enter・Ctrl+C・Ctrl+D ならつけない)。
+n / no (大文字小文字は問わない) と答えたら、2 つとも消して残さない。
+  - rosbag: <bag_dir>/<タイトル>_<年月日_時分秒>.mcap
+  - device_manager のログ: ~/.ros/log/<タイトル>_python3_<pid>_<時刻>.log
+
+記録した rosbag は replay.launch.py で RViz に流して見られる。PlotJuggler でも .mcap を直接開ける。
 """
 
+import atexit
 from datetime import datetime
 import os
+import signal
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -27,6 +40,8 @@ from launch.actions import (
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from mocube_bridge.log_title import discard, find_log_file, rename_with_title, wants_discard
+from rclpy.logging import get_logging_directory
 
 # 記録するトピック。replay.launch.py で推定の結果を見るのに要るもの + 推定の入力
 RECORD_TOPICS = [
@@ -39,26 +54,119 @@ RECORD_TOPICS = [
 ]
 
 
-def _record(context):
-    """bag_dir の下に日時の名前で記録を始める."""
-    if LaunchConfiguration('record').perform(context).lower() not in ('true', '1'):
-        return []
-    bag_dir = os.path.abspath(os.path.expanduser(
-        LaunchConfiguration('bag_dir').perform(context)))
-    os.makedirs(bag_dir, exist_ok=True)
-    output = os.path.join(bag_dir, datetime.now().strftime('%Y%m%d_%H%M%S'))
-    return [
-        LogInfo(msg=f'rosbag に記録します: {output}'),
-        ExecuteProcess(
-            cmd=['ros2', 'bag', 'record', '-o', output, '--topics', *RECORD_TOPICS],
-            output='screen'),
-    ]
+def _is_true(context, name):
+    return LaunchConfiguration(name).perform(context).lower() in ('true', '1')
+
+
+def _ask_title(paths):
+    """端末でタイトルを聞く. 端末でない・Ctrl+C・Ctrl+D なら空文字列."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return ''
+    print('\n' + '\n'.join(paths))
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return input('にタイトルをつけますか? (つけないなら空のまま Enter、残さないなら n): ')
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return ''
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _name_at_exit(title, bag, device_manager):
+    """
+    終了時 (atexit)、launch が全部止まったあとで rosbag と device_manager のログにタイトルをつける.
+
+    bag: 記録した .mcap のパス (記録しないなら None)。分割されたときはディレクトリになっている。
+    device_manager: device_manager の Node。pid からログファイルを探す。
+    """
+    paths = []
+    if bag is not None:
+        for path in (bag, os.path.splitext(bag)[0]):
+            if os.path.exists(path):
+                paths.append(path)
+                break
+    if device_manager.process_details:
+        log = find_log_file(get_logging_directory(), device_manager.process_details['pid'])
+        if log is not None:
+            paths.append(log)
+    if not paths:
+        return
+    if not title:
+        title = _ask_title(paths)
+    if wants_discard(title):
+        for path in paths:
+            try:
+                discard(path)
+            except OSError as e:
+                print(f'消せませんでした: {e}')
+                continue
+            print(f'消しました: {path}')
+        return
+    for path in paths:
+        try:
+            new_path = rename_with_title(path, title)
+        except OSError as e:
+            print(f'名前を変えられませんでした: {e}')
+            continue
+        if new_path is not None:
+            print(new_path)
+
+
+def _setup(context, nodes):
+    """device_manager・rosbag の記録・ほかのノード (nodes) を起動し、終了時の名前つけを予約する."""
+    # device_manager はかならず起動する (別に ros2 run で起動していると UDP 5000 を取り合う)
+    device_manager = Node(
+        package='mocube_bridge', executable='device_manager', output='screen',
+        parameters=[{'current_limit': int(LaunchConfiguration('current_limit').perform(context))}])
+    actions = [device_manager]
+    bag = None
+    if _is_true(context, 'record'):
+        bag_dir = os.path.abspath(os.path.expanduser(
+            LaunchConfiguration('bag_dir').perform(context)))
+        bag = os.path.join(bag_dir, datetime.now().strftime('%Y%m%d_%H%M%S') + '.mcap')
+        actions += [
+            LogInfo(msg=f'rosbag に記録します: {bag}'),
+            # 止めたあと .mcap を移すので、SIGTERM までの猶予を長めにとる
+            ExecuteProcess(
+                cmd=['ros2', 'run', 'mocube_sim', 'bag_recorder', bag, *RECORD_TOPICS],
+                output='screen', sigterm_timeout='20'),
+        ]
+    # ros2 launch のプロセスが終わるとき (全部のプロセスが止まったあと) に呼ばれる
+    atexit.register(
+        _name_at_exit, LaunchConfiguration('title').perform(context), bag, device_manager)
+    return actions + nodes
 
 
 def generate_launch_description():
     plan_file = LaunchConfiguration('plan_file')
-    rviz_config = os.path.join(
-        get_package_share_directory('mocube_sim'), 'rviz', 'mocube_real.rviz')
+    share = get_package_share_directory('mocube_sim')
+    rviz_config = os.path.join(share, 'rviz', 'mocube_real.rviz')
+    plotjuggler_layout = os.path.join(share, 'plotjuggler', 'mocube.xml')
+
+    nodes = [
+        Node(
+            package='mocube_estimator', executable='state_estimator', output='screen',
+            parameters=[{
+                'initial_positions_file': LaunchConfiguration('initial_positions_file'),
+                'speed_gain_mm': LaunchConfiguration('speed_gain_mm'),
+            }]),
+        Node(package='mocube_executor', executable='move_server', output='screen'),
+        Node(package='mocube_sim', executable='estimate_viz', output='screen'),
+        Node(
+            package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
+            condition=IfCondition(LaunchConfiguration('rviz'))),
+        # レイアウトに受信の設定を足して開く (「Start Streaming?」に Yes で受信を始める)
+        ExecuteProcess(
+            cmd=['ros2', 'run', 'mocube_sim', 'plotjuggler_live', plotjuggler_layout],
+            condition=IfCondition(LaunchConfiguration('plotjuggler'))),
+        TimerAction(
+            period=LaunchConfiguration('plan_delay'),
+            actions=[Node(
+                package='mocube_planner', executable='plan_executor', output='screen',
+                parameters=[{'plan_file': plan_file}],
+                condition=IfCondition(LaunchConfiguration('run_plan')))]),
+    ]
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -76,35 +184,20 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'speed_gain_mm', default_value='0.2',
             description='state_estimator の速度係数 [mm/s/deg]'),
-        DeclareLaunchArgument(
-            'device_manager', default_value='true',
-            description='device_manager を起動するか (別に起動しているなら false)'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
+        DeclareLaunchArgument(
+            'current_limit', default_value='6',
+            description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
+        DeclareLaunchArgument(
+            'plotjuggler', default_value='true', description='PlotJuggler を起動するか'),
         DeclareLaunchArgument(
             'record', default_value='false', description='rosbag に記録するか'),
         DeclareLaunchArgument(
             'bag_dir', default_value='~/.ros/mocube/bags',
-            description='rosbag を置くディレクトリ。この下に日時の名前で作る'),
+            description='rosbag を置くディレクトリ。この直下に <日時>.mcap を置く'),
+        DeclareLaunchArgument(
+            'title', default_value='',
+            description='rosbag と device_manager のログの名前につけるタイトル。空なら終了時に聞く'),
 
-        Node(
-            package='mocube_bridge', executable='device_manager', output='screen',
-            condition=IfCondition(LaunchConfiguration('device_manager'))),
-        Node(
-            package='mocube_estimator', executable='state_estimator', output='screen',
-            parameters=[{
-                'initial_positions_file': LaunchConfiguration('initial_positions_file'),
-                'speed_gain_mm': LaunchConfiguration('speed_gain_mm'),
-            }]),
-        Node(package='mocube_executor', executable='move_server', output='screen'),
-        Node(package='mocube_sim', executable='estimate_viz', output='screen'),
-        Node(
-            package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
-            condition=IfCondition(LaunchConfiguration('rviz'))),
-        OpaqueFunction(function=_record),
-        TimerAction(
-            period=LaunchConfiguration('plan_delay'),
-            actions=[Node(
-                package='mocube_planner', executable='plan_executor', output='screen',
-                parameters=[{'plan_file': plan_file}],
-                condition=IfCondition(LaunchConfiguration('run_plan')))]),
+        OpaqueFunction(function=_setup, kwargs={'nodes': nodes}),
     ])

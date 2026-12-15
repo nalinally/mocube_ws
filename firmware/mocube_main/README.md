@@ -58,7 +58,7 @@ main.cpp
 2. `M5.begin()`, `Serial.begin(115200)`, 500 ms 待ち
 3. `indicator.begin()` (LED 消灯) → `display.begin()` (画面外バッファの確保) → `pcLink.startWiFi()` — **繋がるのを待たない** (Wi-Fi が無くてもセンサを確認できるように。切れたら自動で繋ぎなおす)
 4. `display.update()` (状態画面。WiFi バッジは赤、ID は `--`)
-5. サーボの起動を 1000 ms 待ってから `servos.applyStretch()`
+5. サーボの起動を 1000 ms 待ってから `servos.applyStretch()` — 全サーボにストレッチ (`KRS_STRETCH`) と電流制限 (`KRS_CURRENT_LIMIT` = 6 ≒ 0.6 A) を書き込む
 6. `neighbors.begin()` — IR 受信の割り込み登録、RMT 初期化
 7. `KRS` / `IR` コマンドのハンドラ登録
 8. `pcLink.begin(5000)` — ポートを覚えるだけ。UDP は Wi-Fi に繋がったときに開く
@@ -116,8 +116,8 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 ### ServoController
 
 - `IcsHardSerialClass` を `Serial1` / EN=G7 / 115200 / timeout 50 ms で持つ (サーボが返事をしないとき、指令 1 回ごとにこれだけ止まる)
-- `setPos` / `setFree` / `setStrc` の戻り値が `ICS_FALSE` (返事なし) かどうかをサーボごとに覚える
-  (`stretchResult()` / `commandResult()`)。`main.cpp` の `reportServoResults()` がこれを `SERVO` で PC に送る。
+- `setPos` / `setFree` / `setStrc` / `setCur` の戻り値が `ICS_FALSE` (返事なし) かどうかをサーボごとに覚える
+  (`stretchResult()` はストレッチと電流制限の両方に返事があったか / `commandResult()`)。`main.cpp` の `reportServoResults()` がこれを `SERVO` で PC に送る。
   応答が無いとライブラリ内で timeout (50 ms) ブロックし、その間 IR デコードも UDP も止まる
 - `setFreeAll` は ICS ID 0..`KRS_SERVO_COUNT`-1 (0..5) に順に `setFree` を送る。
   応答の無い ID があるとそれぞれ timeout まで待つので、最悪 300 ms 止まる

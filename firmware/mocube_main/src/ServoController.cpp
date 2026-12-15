@@ -50,15 +50,23 @@ int ServoController::applyStretch()
 {
     int applied = 0;
     for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
-        bool ok = false;
-        for (int t = 0; t < config::KRS_STRETCH_TRIES && !ok; ++t) {
-            ok = _krs.setStrc(i, config::KRS_STRETCH) != IcsBaseClass::ICS_FALSE;
+        bool stretchOk = false;
+        for (int t = 0; t < config::KRS_STRETCH_TRIES && !stretchOk; ++t) {
+            stretchOk = _krs.setStrc(i, config::KRS_STRETCH) != IcsBaseClass::ICS_FALSE;
         }
+        // 返事の無いサーボに電流制限まで試すと、起動がそのぶん (TRIES x KRS_TIMEOUT_MS) 延びる
+        bool currentOk = false;
+        for (int t = 0; t < config::KRS_STRETCH_TRIES && stretchOk && !currentOk; ++t) {
+            currentOk = _krs.setCur(i, config::KRS_CURRENT_LIMIT) != IcsBaseClass::ICS_FALSE;
+        }
+        const bool ok = stretchOk && currentOk;
         if (ok) {
             ++applied;
         }
         _stretchResults[i] = ok ? Result::Ok : Result::Failed;
-        Serial.printf("KRS stretch %u -> servo %d: %s\n", config::KRS_STRETCH, i, ok ? "ok" : "failed");
+        Serial.printf("KRS stretch %u / current limit %u -> servo %d: %s / %s\n",
+                      config::KRS_STRETCH, config::KRS_CURRENT_LIMIT, i,
+                      stretchOk ? "ok" : "failed", currentOk ? "ok" : "failed");
     }
     return applied;
 }
@@ -129,6 +137,23 @@ void ServoController::setFreeAll()
     }
 }
 
+int ServoController::setCurrentLimitAll(int limit)
+{
+    if (limit < 1 || limit > 63) {
+        Serial.printf("KRS current limit %d is out of range (1..63)\n", limit);
+        return -1;
+    }
+    int applied = 0;
+    for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
+        const bool ok = _krs.setCur(i, limit) != IcsBaseClass::ICS_FALSE;
+        if (ok) {
+            ++applied;
+        }
+        Serial.printf("KRS current limit %d -> servo %d: %s\n", limit, i, ok ? "ok" : "failed");
+    }
+    return applied;
+}
+
 void ServoController::handleCommand(const protocol::Packet& packet)
 {
     const String& cmd = packet.at(1);
@@ -144,5 +169,8 @@ void ServoController::handleCommand(const protocol::Packet& packet)
     }
     else if (cmd == "setFreeAll") {
         setFreeAll();
+    }
+    else if (cmd == "setCurAll" && packet.count >= 3) {
+        setCurrentLimitAll(packet.at(2).toInt());
     }
 }

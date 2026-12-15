@@ -23,6 +23,7 @@
 //   KRS,setPosWd,<servo>,<deg> (ServoController) setPos と同じだが、更新が途絶えたら 0 にする
 //   KRS,setFree,<servo>        (ServoController)
 //   KRS,setFreeAll             (ServoController)
+//   KRS,setCurAll,<limit>      (ServoController) 全サーボの電流制限 1..63 (1 ≒ 0.1 A)。起動時の KRS_CURRENT_LIMIT を上書き
 //   IR,send,<raw>              (NeighborDetector)
 // ============================================================
 

@@ -145,7 +145,7 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 - `<MAC>` は `DC:54:75:CB:BF:2C` 形式 (PC 側で大文字化)
 - `<ch>` は 0, 1, 2 (= 面 `u`, `r`, `f`)。`<address>` は相手の ID (uint8、相手が ID 未取得なら 255)
 - `<stretch>` / `<command>` はサーボ 0..5 の順に 1 文字ずつ (`o` = 返事あり / `x` = 返事なし / `-` = まだ書き込んでいない)。
-  `stretch` は起動時のストレッチ、`command` は最後の `setPos` / `setPosWd` / `setFree` の結果 (例: `SERVO,<MAC>,oooxoo,-o-x--`)
+  `stretch` は起動時のストレッチと電流制限 (両方に返事があれば `o`)、`command` は最後の `setPos` / `setPosWd` / `setFree` の結果 (例: `SERVO,<MAC>,oooxoo,-o-x--`)
 - `<c0>..<c5>` はファームが `getCur` で読んだ ICS の電流値 (0..63 正転 / 64..127 逆転)。
   読むのは最後の指令 (`setPos` など) に返事があったサーボだけで、それ以外は `-1`
 - ブロードキャストなので他のモジュールにも届くが、モジュール側は未知のコマンドとして無視する
@@ -160,6 +160,7 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 | `KRS,setPosWd,<servo>,<deg>` | `setPos` と同じだが、1 秒更新が無ければファームが 0 にする (0 を送ると監視をやめる)。送り続ける側 (`move_server`) が使う | `ServoController` |
 | `KRS,setFree,<servo>` | サーボを脱力 | `ServoController` |
 | `KRS,setFreeAll` | 全サーボ (ICS ID 0..5) を脱力 | `ServoController` |
+| `KRS,setCurAll,<limit>` | 全サーボの電流制限 1..63 (1 ≒ 0.1 A)。起動時の `KRS_CURRENT_LIMIT` を上書き。`device_manager` の `current_limit` が REGISTER のときと変更時に送る | `ServoController` |
 | `IR,send,<raw>` | 32bit NEC フレームを送信 (`0x` 付き 16 進可) | `NeighborDetector` |
 
 `KRS` は device_manager が `/servo_commands` を受けて送ります (`IR` は現在どこからも送っていません)。

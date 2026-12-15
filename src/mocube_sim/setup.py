@@ -15,6 +15,7 @@ setup(
         ('share/' + package_name + '/config', glob('config/*.yaml')),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
         ('share/' + package_name + '/rviz', glob('rviz/*.rviz')),
+        ('share/' + package_name + '/plotjuggler', glob('plotjuggler/*.xml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -31,6 +32,8 @@ setup(
         'console_scripts': [
             'module_sim = mocube_sim.module_sim:main',
             'estimate_viz = mocube_sim.estimate_viz:main',
+            'bag_recorder = mocube_sim.bag_recorder:main',
+            'plotjuggler_live = mocube_sim.plotjuggler_live:main',
         ],
     },
 )

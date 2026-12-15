@@ -28,8 +28,8 @@ public:
 
     void begin();
 
-    // 全サーボに config::KRS_STRETCH を書き込む。サーボが起動しきってから呼ぶこと。
-    // 書き込めたサーボの数を返す
+    // 全サーボに config::KRS_STRETCH (ストレッチ) と config::KRS_CURRENT_LIMIT (電流制限) を書き込む。
+    // サーボが起動しきってから呼ぶこと。両方書き込めたサーボの数を返す (stretchResult はその結果)
     int applyStretch();
 
     // setPosWd の指令が途絶えたサーボを止める。Wi-Fi が切れている間も呼ぶこと
@@ -41,9 +41,12 @@ public:
     bool setPositionWithWatchdog(int servoId, float deg, unsigned long now);
     bool setFree(int servoId);
     void setFreeAll();
+    // 全サーボに電流制限 (1..63、1 ≒ 0.1 A) を書き込む。範囲外なら何もせず -1、それ以外は書き込めたサーボの数。
+    // 返事の無いサーボは 1 台ごとに KRS_TIMEOUT_MS 止まる
+    int setCurrentLimitAll(int limit);
 
     // "KRS,setPos,<servo>,<deg>" / "KRS,setPosWd,<servo>,<deg>"
-    // "KRS,setFree,<servo>" / "KRS,setFreeAll"
+    // "KRS,setFree,<servo>" / "KRS,setFreeAll" / "KRS,setCurAll,<limit>"
     void handleCommand(const protocol::Packet& packet);
 
     Mode mode(int servoId) const { return _modes[servoId]; }

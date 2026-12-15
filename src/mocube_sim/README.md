@@ -86,8 +86,25 @@ ros2 launch mocube_sim real.launch.py record:=true
 ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json   # 計画も実行する (実機が動く)
 ```
 
-起動するもの: `device_manager`、`state_estimator`、`move_server`、`estimate_viz`、RViz、
-`plan_executor` (`run_plan:=true` のとき)、`ros2 bag record` (`record:=true` のとき)。
+起動するもの: `device_manager` (かならず起動する。別に `ros2 run` で起動していると UDP 5000 を取り合うので止めておく)、`state_estimator`、`move_server`、`estimate_viz`、RViz、PlotJuggler、
+`plan_executor` (`run_plan:=true` のとき)、rosbag の記録 (`record:=true` のとき、`bag_recorder`)。
+
+rosbag は `<bag_dir>/<年月日_時分秒>.mcap` に記録します。ディレクトリにせず `.mcap` 1 ファイルで置くので、
+`ros2 bag play`・`ros2 bag info`・PlotJuggler でそのまま開けます
+(記録中は隠しディレクトリ `.<名前>.recording/` に書き、止めたら移す)。
+
+Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag と `device_manager` のログ
+`~/.ros/log/python3_<pid>_<時刻>.log` の名前の先頭に `<タイトル>_` をつけます
+(`title:=` を渡せば聞かずにそれをつける。空のまま Enter・Ctrl+C・Ctrl+D ならつけない)。
+`n` / `no` (大文字小文字は問わない) と答えると、rosbag もログも消して残しません。
+
+```
+/home/.../.ros/mocube/bags/20261215_171311.mcap
+/home/.../.ros/log/python3_38380_1797322406408.log
+にタイトルをつけますか? (つけないなら空のまま Enter、残さないなら n): 電流 テスト
+/home/.../.ros/mocube/bags/電流_テスト_20261215_171311.mcap
+/home/.../.ros/log/電流_テスト_python3_38380_1797322406408.log
+```
 
 | 引数 | 既定値 | 内容 |
 |---|---|---|
@@ -96,10 +113,12 @@ ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json  
 | `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
 | `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
 | `speed_gain_mm` | 0.2 | `state_estimator` の速度係数 [mm/s/deg] |
-| `device_manager` | true | `device_manager` を起動するか。別に起動しているなら false (UDP 5000 を取り合う) |
 | `rviz` | true | RViz を起動するか |
+| `current_limit` | 6 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、6 ≒ 0.6 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
+| `plotjuggler` | true | PlotJuggler を起動するか |
 | `record` | false | rosbag に記録するか |
-| `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この下に `<年月日_時分秒>/` を作る |
+| `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この直下に `<年月日_時分秒>.mcap` を置く |
+| `title` | 空 | rosbag と `device_manager` のログの名前につけるタイトル。空なら終了時に聞く |
 
 RViz の表示 (`rviz/mocube_real.rviz`):
 
@@ -114,14 +133,33 @@ RViz の表示 (`rviz/mocube_real.rviz`):
 
 記録するトピック: `/modules`、`/servo_commands`、`/module_states`、`/estimate/markers`、`/tf`、`/rosout`。
 
+PlotJuggler は `plotjuggler_live` で、`plotjuggler/mocube.xml` のレイアウトで開きます。
+「Start Streaming?」に **Yes** で ROS2 Topic Subscriber を始めます。topic を選ぶ画面が出たら `/modules` を確かめて OK (URL は要らない)。
+No を押したり、PlotJuggler を自分で開いてからレイアウトを読んだりすると、まだ届いていない系列がグラフから消える
+(PlotJuggler 3.17 の動き。「Can't find one or more curves」の警告が出る)。
+`plotjuggler_live` は、レイアウトに `previouslyLoaded_Streamer` を足したもの (`~/.ros/mocube/plotjuggler_live.xml`) で開くことで、
+グラフを読む前に系列を空で作らせている。レイアウトのタブ:
+
+| タブ | 内容 |
+|---|---|
+| `s_cur` | `/modules` の `servo_currents` (ICS の生の値。逆転で 64 付近に跳ぶ) |
+| `s_cur_sign` | `/modules` の `servo_currents_signed` (正転 +・逆転 − の連続値) |
+
+どちらもモジュール `modules[0]` のサーボ 0〜5。
+レイアウトを変えたいときは、PlotJuggler の File → Save Layout で `src/mocube_sim/plotjuggler/mocube.xml` に上書きし、
+`colcon build --packages-select mocube_sim` をしてから launch を起動し直す
+(保存したファイルに `previouslyLoaded_Datafiles` (前に開いた .mcap のパス) が入っていたら消しておく)。
+
 #### 記録した rosbag を見る (`replay.launch.py`)
 
 ```bash
-ros2 launch mocube_sim replay.launch.py bag:=$HOME/.ros/mocube/bags/20261214_153000
-ros2 launch mocube_sim replay.launch.py bag:=$(ls -d ~/.ros/mocube/bags/*/ | tail -1) rate:=2.0  # 最新を 2 倍速で
+ros2 launch mocube_sim replay.launch.py bag:=$HOME/.ros/mocube/bags/電流_20261215_170000.mcap
+ros2 launch mocube_sim replay.launch.py bag:=$(ls -t ~/.ros/mocube/bags/*.mcap | head -1) rate:=2.0  # 最新を 2 倍速で
 ```
 
 RViz を開き、`play_delay` (既定 3 秒) 後に再生します。推定は記録したものをそのまま流し、計算し直しません。
+PlotJuggler も同じレイアウト (`plotjuggler/mocube.xml`) で開き、bag が `.mcap` なら再生を待たずにファイルを直接読みます
+(`plotjuggler:=false` で開かない)。
 ほかのノードと混ざらないよう、`real.launch.py` は止めてから使います。
 
 ### 本当の位置を見る・動かす
@@ -192,12 +230,15 @@ ros2 service call /sim/set_grid_positions mocube_msgs/srv/SetGridPositions \
 | `world.py` | 本体 (`World`)。本当の位置、赤外線、台帳。ROS に依存しないので単体テストできる |
 | `markers.py` | RViz 用のマーカー (`module_sim` と `estimate_viz` で共用) |
 | `estimate_viz.py` | ROS ノード。実機用。推定 (`/module_states`) を立方体で `/estimate/markers` に出す |
+| `plotjuggler_live.py` | ライブ用に受信の設定を足したレイアウトで PlotJuggler を開く (`real.launch.py` と tmux が使う) |
+| `bag_recorder.py` | `ros2 bag record` で記録し、止まったら `.mcap` 1 ファイルにして置く (`real.launch.py` が使う) |
 | `module_sim.py` | ROS ノード |
 | `launch/demo.launch.py` | 全体を起動して RViz で見る |
 | `launch/real.launch.py` | 実機版。`device_manager` から RViz まで起動し、rosbag に記録できる |
 | `launch/replay.launch.py` | 記録した rosbag を RViz で見る |
 | `rviz/mocube_sim.rviz` | RViz の設定 |
 | `rviz/mocube_real.rviz` | RViz の設定 (実機・再生用) |
+| `plotjuggler/mocube.xml` | PlotJuggler のレイアウト (実機・再生用) |
 
 ```bash
 colcon test --packages-select mocube_sim && colcon test-result --verbose

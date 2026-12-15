@@ -58,9 +58,14 @@ constexpr unsigned long KRS_WATCHDOG_MS = 1000;
 // 起動時に全サーボへ書き込むストレッチ (保持力) 1 (柔らかい) .. 127 (硬い)。
 // 書き込みに失敗したサーボは、ICS マネージャーで設定した値のまま動く
 constexpr unsigned int KRS_STRETCH = 60;
-// ストレッチの書き込みを試す回数 (1 台あたり)
+// 起動時に全サーボへ書き込む電流制限 1 (低い) .. 63 (高い)。ICS の電流値は 1 ≒ 0.1 A なので 6 ≒ 0.6 A。
+// 正転・逆転どちらにも同じ制限がかかる。getCur で読む電流 (CUR) と同じ単位。
+// サーボの RAM に書くだけなので、サーボの電源を切ると ICS マネージャーで設定した値に戻る。
+// PC から KRS,setCurAll,<limit> で変えられる (device_manager の current_limit パラメータ)
+constexpr unsigned int KRS_CURRENT_LIMIT = 6;
+// ストレッチ・電流制限の書き込みを試す回数 (1 台・1 項目あたり)
 constexpr int KRS_STRETCH_TRIES = 3;
-// 起動してからストレッチを書き込むまでに、サーボの起動を待つ時間
+// 起動してからストレッチ・電流制限を書き込むまでに、サーボの起動を待つ時間
 constexpr unsigned long KRS_BOOT_WAIT_MS = 1000;
 
 
