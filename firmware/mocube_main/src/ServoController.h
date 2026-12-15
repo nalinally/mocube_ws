@@ -52,6 +52,11 @@ public:
     Result commandResult(int servoId) const { return _commandResults[servoId]; }
     float position(int servoId) const { return _positions[servoId]; }  // [deg]
 
+    // 最後の指令に返事があったサーボの電流を getCur で読む。読んだサーボの数を返す
+    int readCurrents();
+    // readCurrents で読んだ ICS の電流値 (0..63 正転 / 64..127 逆転)。読まなかった・読めなかったら -1
+    int current(int servoId) const { return _currents[servoId]; }
+
 private:
     IcsHardSerialClass _krs;
 
@@ -61,6 +66,7 @@ private:
     unsigned long _lastUpdate[config::KRS_SERVO_COUNT];  // 監視中の指令を最後に受けた時刻 [ms]
     Result _stretchResults[config::KRS_SERVO_COUNT];
     Result _commandResults[config::KRS_SERVO_COUNT];
+    int _currents[config::KRS_SERVO_COUNT];
 
     static Result toResult(int icsReturn);
 

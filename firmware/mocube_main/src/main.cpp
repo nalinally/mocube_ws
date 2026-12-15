@@ -9,7 +9,7 @@
 //   NeighborDetector 赤外線ビーコンによる隣接モジュール検出
 //   StatusDisplay    LCD 表示
 //   IdIndicator      インジケータ LED の点滅で ID を表示
-//   (reportServoResults はサーボの書き込み結果を PC に送る)
+//   (reportServoResults はサーボの書き込み結果を、reportServoCurrents は電流を PC に送る)
 //
 // 新しい機能を足すときの基本形:
 //   1. begin() / update(now) / handleCommand(packet) を持つクラスを作る
@@ -87,6 +87,28 @@ static void reportServoResults(unsigned long now)
 }
 
 
+// CURRENT_REPORT_INTERVAL_MS ごとにサーボの電流を読んで PC に送る。
+// 読めたサーボが 1 台も無ければ送らない (Wi-Fi が切れている間は読まない)
+static void reportServoCurrents(unsigned long now)
+{
+    static unsigned long lastReadAt = 0;
+
+    if (!pcLink.isWiFiConnected() || now - lastReadAt < config::CURRENT_REPORT_INTERVAL_MS) {
+        return;
+    }
+    lastReadAt = now;
+
+    if (servos.readCurrents() == 0) {
+        return;
+    }
+    int currents[config::KRS_SERVO_COUNT];
+    for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
+        currents[i] = servos.current(i);
+    }
+    pcLink.broadcast(protocol::makeCurrent(pcLink.mac(), currents, config::KRS_SERVO_COUNT));
+}
+
+
 void setup()
 {
     delay(5000);
@@ -150,6 +172,7 @@ void loop()
     display.update(pcLink, servos, neighbors, now);
     indicator.update(pcLink.id(), now);
     reportServoResults(now);
+    reportServoCurrents(now);
 
     neighbors.updateBeacon(now);
 

@@ -140,11 +140,14 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 | `HEARTBEAT,<MAC>` | 1 秒ごと | 未登録なら登録、`ACK,<id>` を返信、online に |
 | `NEIGHBOR,<MAC>,<ch>,<address>` | IR ビーコンを受けるたび (1 送信元あたり最大約 10 Hz/面) | 面 `FACES[ch]` の隣接を `address` に更新 |
 | `SERVO,<MAC>,<stretch>,<command>` | 結果が変わったとき + 1 秒ごと | サーボごとの書き込み結果を `/modules` の `servos` に出す。失敗が新しく出たら warning、ストレッチが全台成功になったら info (起動ごとに 1 回) |
+| `CUR,<MAC>,<c0>,...,<c5>` | 50 ms ごと (読めたサーボがあるときだけ) | サーボ 0..5 の電流を `/modules` の `servo_currents` に出す |
 
 - `<MAC>` は `DC:54:75:CB:BF:2C` 形式 (PC 側で大文字化)
 - `<ch>` は 0, 1, 2 (= 面 `u`, `r`, `f`)。`<address>` は相手の ID (uint8、相手が ID 未取得なら 255)
 - `<stretch>` / `<command>` はサーボ 0..5 の順に 1 文字ずつ (`o` = 返事あり / `x` = 返事なし / `-` = まだ書き込んでいない)。
   `stretch` は起動時のストレッチ、`command` は最後の `setPos` / `setPosWd` / `setFree` の結果 (例: `SERVO,<MAC>,oooxoo,-o-x--`)
+- `<c0>..<c5>` はファームが `getCur` で読んだ ICS の電流値 (0..63 正転 / 64..127 逆転)。
+  読むのは最後の指令 (`setPos` など) に返事があったサーボだけで、それ以外は `-1`
 - ブロードキャストなので他のモジュールにも届くが、モジュール側は未知のコマンドとして無視する
 
 ### PC -> モジュール (送信元 IP:ポートへのユニキャスト)

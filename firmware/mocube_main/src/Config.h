@@ -103,5 +103,8 @@ constexpr unsigned long HEARTBEAT_INTERVAL_MS = 1000;
 constexpr unsigned long PC_TIMEOUT_MS = 3000;          // ACKがこれだけ来なければPC切断扱い
 // サーボの書き込み結果 (SERVO) を送る間隔。結果が変わったときはすぐ送る
 constexpr unsigned long SERVO_REPORT_INTERVAL_MS = 1000;
+// サーボの電流 (CUR) を読んで送る間隔。読むのは最後の指令に返事があったサーボだけ
+// (返事の無いサーボを読むと 1 台ごとに KRS_TIMEOUT_MS 止まるため)
+constexpr unsigned long CURRENT_REPORT_INTERVAL_MS = 50;
 
 }  // namespace config

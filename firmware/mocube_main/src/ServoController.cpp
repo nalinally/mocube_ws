@@ -14,6 +14,7 @@ ServoController::ServoController()
         _lastUpdate[i] = 0;
         _stretchResults[i] = Result::NotTried;
         _commandResults[i] = Result::NotTried;
+        _currents[i] = -1;
     }
 }
 
@@ -60,6 +61,23 @@ int ServoController::applyStretch()
         Serial.printf("KRS stretch %u -> servo %d: %s\n", config::KRS_STRETCH, i, ok ? "ok" : "failed");
     }
     return applied;
+}
+
+int ServoController::readCurrents()
+{
+    int read = 0;
+    for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
+        _currents[i] = -1;
+        if (_commandResults[i] != Result::Ok) {
+            continue;
+        }
+        const int value = _krs.getCur(i);
+        if (value != IcsBaseClass::ICS_FALSE) {
+            _currents[i] = value;
+            ++read;
+        }
+    }
+    return read;
 }
 
 bool ServoController::isValidId(int servoId)

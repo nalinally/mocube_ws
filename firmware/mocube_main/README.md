@@ -75,6 +75,7 @@ pcLink.update(now)                ← Wi-Fi に繋がった瞬間に UDP を開�
 display.update(pcLink, servos, now) ← 表示内容が変わっていたら描き直す (最短 100 ms 間隔)
 indicator.update(pcLink.id(), now) ← ID + 1 回点滅 → 消灯、を繰り返す
 reportServoResults(now)           ← サーボの書き込み結果 SERVO を、変わったとき + 1 秒ごとに送る
+reportServoCurrents(now)          ← 50 ms ごとに、最後の指令に返事があったサーボの電流を getCur で読んで CUR を送る
 neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 ```
 
@@ -83,6 +84,7 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 | REGISTER | 2000 ms | ID 未取得 (`id() < 0`) の間だけ |
 | HEARTBEAT | 1000 ms | 常に |
 | PC タイムアウト | 3000 ms | 最後の `ID` / `ACK` からの経過 |
+| CUR | 50 ms | Wi-Fi に繋がっていて、読めたサーボがあるときだけ |
 | SERVO | 1000 ms | 結果が変わったときはすぐ。起動時のストレッチは Wi-Fi より先に終わるので、送り続けて後から見えるようにする |
 | IR ビーコン | 100 ms | address = 自分の ID (未取得なら 0xFF), command = 0x00 |
 | ID 点滅 1 回 | 250 ms | 前半 125 ms ON / 後半 125 ms OFF。ID + 1 回 (ID 0 なら 1 回) |

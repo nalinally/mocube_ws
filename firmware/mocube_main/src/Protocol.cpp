@@ -55,4 +55,13 @@ String makeServo(const String& mac, const String& stretch, const String& command
     return String(command::SERVO) + "," + mac + "," + stretch + "," + command;
 }
 
+String makeCurrent(const String& mac, const int* currents, int count)
+{
+    String packet = String(command::CUR) + "," + mac;
+    for (int i = 0; i < count; ++i) {
+        packet += "," + String(currents[i]);
+    }
+    return packet;
+}
+
 }  // namespace protocol

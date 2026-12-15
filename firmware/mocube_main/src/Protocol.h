@@ -14,6 +14,7 @@
 //   SERVO,<MAC>,<stretch>,<command>   サーボごとの書き込み結果。どちらもサーボ 0..5 の順に 1 文字ずつ
 //                                     o = 成功 / x = 失敗 (返事なし) / - = まだ書き込んでいない
 //                                     stretch = 起動時のストレッチ, command = 最後の setPos / setFree
+//   CUR,<MAC>,<c0>,...,<c5>           サーボ 0..5 の電流 (ICS の値 0..127)。読まなかったサーボは -1
 //
 // PC -> モジュール (ユニキャスト):
 //   ID,<id>                    REGISTER への応答
@@ -32,6 +33,7 @@ constexpr const char* REGISTER = "REGISTER";
 constexpr const char* HEARTBEAT = "HEARTBEAT";
 constexpr const char* NEIGHBOR = "NEIGHBOR";
 constexpr const char* SERVO = "SERVO";
+constexpr const char* CUR = "CUR";
 constexpr const char* ID = "ID";
 constexpr const char* ACK = "ACK";
 constexpr const char* KRS = "KRS";
@@ -59,5 +61,7 @@ String makeHeartbeat(const String& mac);
 String makeNeighbor(const String& mac, uint8_t channel, uint8_t address);
 // stretch / command はサーボ 0..5 の結果を 1 文字ずつ並べたもの (o / x / -)
 String makeServo(const String& mac, const String& stretch, const String& command);
+// currents はサーボ 0..5 の電流 (読まなかったサーボは -1)
+String makeCurrent(const String& mac, const int* currents, int count);
 
 }  // namespace protocol
