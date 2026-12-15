@@ -160,7 +160,7 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 | `KRS,setPosWd,<servo>,<deg>` | `setPos` と同じだが、1 秒更新が無ければファームが 0 にする (0 を送ると監視をやめる)。送り続ける側 (`move_server`) が使う | `ServoController` |
 | `KRS,setFree,<servo>` | サーボを脱力 | `ServoController` |
 | `KRS,setFreeAll` | 全サーボ (ICS ID 0..5) を脱力 | `ServoController` |
-| `KRS,setCurAll,<limit>` | 全サーボの電流制限 1..63 (1 ≒ 0.1 A)。起動時の `KRS_CURRENT_LIMIT` を上書き。`device_manager` の `current_limit` が REGISTER のときと変更時に送る | `ServoController` |
+| `KRS,setCurAll,<limit>` | 全サーボの電流制限 1..63 (1 ≒ 0.1 A)。起動時の `KRS_CURRENT_LIMIT` を上書き。`device_manager` の `current_limit` が起動後最初の HEARTBEAT・REGISTER・変更のときに送る | `ServoController` |
 | `IR,send,<raw>` | 32bit NEC フレームを送信 (`0x` 付き 16 進可) | `NeighborDetector` |
 
 `KRS` は device_manager が `/servo_commands` を受けて送ります (`IR` は現在どこからも送っていません)。
