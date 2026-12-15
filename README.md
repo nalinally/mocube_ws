@@ -44,7 +44,8 @@ mocube_ws/
 │   ├── build_pathfinder.sh
 │   └── modular-robotics/        # Pathfinder (git submodule)
 ├── scripts/
-│   └── ir_return_test.py        # サーボを 1 秒正回転 -> 赤外線が戻るまで負回転 (実機の確認用、1 回きり)
+│   ├── ir_return_test.py        # サーボを 1 秒正回転 -> 赤外線が戻るまで負回転 (実機の確認用、1 回きり)
+│   └── timed_return_test.py     # 同じだが戻りは時間で止める (赤外線の反応時刻はログに出すだけ)
 ├── config/
 │   ├── fastdds_wsl_mirrored.xml # Fast DDS の設定 (上の「WSL2 (mirrored) での DDS の設定」を参照)
 │   └── module_ids.json          # モジュールの MAC -> ID の対応表 (device_manager が読み書きする。git で管理)
