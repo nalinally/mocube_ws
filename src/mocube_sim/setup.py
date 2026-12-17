@@ -34,6 +34,7 @@ setup(
             'estimate_viz = mocube_sim.estimate_viz:main',
             'bag_recorder = mocube_sim.bag_recorder:main',
             'plotjuggler_live = mocube_sim.plotjuggler_live:main',
+            'log_overlay = mocube_sim.log_overlay:main',
         ],
     },
 )

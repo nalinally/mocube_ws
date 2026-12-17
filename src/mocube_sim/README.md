@@ -86,7 +86,7 @@ ros2 launch mocube_sim real.launch.py record:=true
 ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json   # 計画も実行する (実機が動く)
 ```
 
-起動するもの: `device_manager` (かならず起動する。別に `ros2 run` で起動していると UDP 5000 を取り合うので止めておく)、`state_estimator`、`move_server`、`estimate_viz`、RViz、PlotJuggler、
+起動するもの: `device_manager` (かならず起動する。別に `ros2 run` で起動していると UDP 5000 を取り合うので止めておく)、`state_estimator`、`move_server`、`estimate_viz`、RViz と `log_overlay` (`rviz:=true` のとき)、PlotJuggler (`plotjuggler:=true` のとき)、
 `plan_executor` (`run_plan:=true` のとき)、rosbag の記録 (`record:=true` のとき、`bag_recorder`)。
 
 rosbag は `<bag_dir>/<年月日_時分秒>.mcap` に記録します。ディレクトリにせず `.mcap` 1 ファイルで置くので、
@@ -130,6 +130,12 @@ RViz の表示 (`rviz/mocube_real.rviz`):
 | 半透明の黄の立方体 | オンラインだが位置がまだ決まっていない (ID0 側から赤外線でたどれていない)。構造から離れた -y 側の待機列に並べるだけで、本当の位置ではない |
 | 白い数字 | ID |
 | TF (既定で非表示) | 推定の `mocube_<ID>` |
+| 左下の文字 | テキストログ (`/rosout`)。新しい 12 行を `時刻 レベル ノード名: 内容` で出す。白 INFO・黄 WARN・赤 ERROR |
+
+左下のログは `log_overlay` ノードが `/rosout` を受けて `/log/overlay` に出し、RViz の `rviz_2d_overlay_plugins/TextOverlay` で描く
+(RViz 標準の文字マーカーは ASCII しか描けないため)。launch の外で動かしたスクリプト (`scripts/timed_return_test.py` など) のログも出る。
+RViz・rosbag の記録・再生・`log_overlay` 自身のログは出さない。パラメータ `lines` (行数)・`min_level` (例: 30 で WARN 以上だけ)・
+`ignore_nodes` で変えられる。要るパッケージ: `sudo apt install ros-jazzy-rviz-2d-overlay-plugins`。
 
 記録するトピック: `/modules`、`/servo_commands`、`/module_states`、`/estimate/markers`、`/tf`、`/rosout`。
 
@@ -159,6 +165,7 @@ ros2 launch mocube_sim replay.launch.py bag:=$(ls -t ~/.ros/mocube/bags/*.mcap |
 ```
 
 RViz を開き、`play_delay` (既定 3 秒) 後に再生します。推定は記録したものをそのまま流し、計算し直しません。
+記録した `/rosout` のテキストログも `log_overlay` が RViz の左下に出します (時刻は記録したときのもの)。
 PlotJuggler も同じレイアウト (`plotjuggler/mocube.xml`) で開き、bag が `.mcap` なら再生を待たずにファイルを直接読みます
 (`plotjuggler:=false` で開かない)。
 ほかのノードと混ざらないよう、`real.launch.py` は止めてから使います。
@@ -232,6 +239,7 @@ ros2 service call /sim/set_grid_positions mocube_msgs/srv/SetGridPositions \
 | `markers.py` | RViz 用のマーカー (`module_sim` と `estimate_viz` で共用) |
 | `estimate_viz.py` | ROS ノード。実機用。推定 (`/module_states`) を立方体で `/estimate/markers` に出す |
 | `plotjuggler_live.py` | ライブ用に受信の設定を足したレイアウトで PlotJuggler を開く (`real.launch.py` と tmux が使う) |
+| `log_overlay.py` | ROS ノード。`/rosout` のテキストログを RViz の左下に重ねて出す (`/log/overlay`) |
 | `bag_recorder.py` | `ros2 bag record` で記録し、止まったら `.mcap` 1 ファイルにして置く (`real.launch.py` が使う) |
 | `module_sim.py` | ROS ノード |
 | `launch/demo.launch.py` | 全体を起動して RViz で見る |

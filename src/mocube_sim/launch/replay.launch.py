@@ -9,6 +9,7 @@ real.launch.py で記録した rosbag を再生し、位置推定の結果を RV
 bag は .mcap のファイルでも、前の形式 (<日時>/ のディレクトリ) でもよい。
 
 推定は記録したもの (/module_states, /estimate/markers) をそのまま流す。計算し直さない。
+記録した /rosout のテキストログは log_overlay が RViz の左下に出す (記録したときの時刻つき)。
 PlotJuggler は plotjuggler/mocube.xml のレイアウトで開き、.mcap なら再生を待たずにファイルを直接読む
 (ディレクトリの bag はレイアウトだけ開く)。
 ほかのノードと混ざらないよう、実機の launch は止めてから使う。
@@ -55,6 +56,7 @@ def generate_launch_description():
             'plotjuggler', default_value='true', description='PlotJuggler を起動するか'),
 
         Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_config]),
+        Node(package='mocube_sim', executable='log_overlay'),
         OpaqueFunction(function=_plotjuggler, kwargs={'layout': plotjuggler_layout}),
         TimerAction(
             period=LaunchConfiguration('play_delay'),

@@ -2,6 +2,7 @@
 実機で計画を実行し、位置推定の結果を RViz で見る (demo.launch.py の実機版).
 
 起動するもの: device_manager, state_estimator, move_server, estimate_viz, rviz2,
+             log_overlay (/rosout のテキストログを RViz の左下に出す。rviz:=true のとき),
              PlotJuggler (plotjuggler:=true のときだけ。plotjuggler/mocube.xml のレイアウトで開き、
              「Start Streaming?」に Yes で ROS2 Topic Subscriber を始める。topic は /modules で OK),
              plan_executor (run_plan:=true のとき、plan_delay 秒後),
@@ -155,6 +156,9 @@ def generate_launch_description():
         Node(package='mocube_sim', executable='estimate_viz', output='screen'),
         Node(
             package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
+            condition=IfCondition(LaunchConfiguration('rviz'))),
+        Node(
+            package='mocube_sim', executable='log_overlay',
             condition=IfCondition(LaunchConfiguration('rviz'))),
         # レイアウトに受信の設定を足して開く (「Start Streaming?」に Yes で受信を始める)
         ExecuteProcess(

@@ -16,6 +16,9 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>rviz_2d_overlay_msgs</exec_depend>
+  <exec_depend>rviz_2d_overlay_plugins</exec_depend>
   <exec_depend>mocube_msgs</exec_depend>
   <exec_depend>mocube_bridge</exec_depend>
   <exec_depend>mocube_estimator</exec_depend>
