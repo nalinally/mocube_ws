@@ -190,7 +190,7 @@ def generate_launch_description():
             description='state_estimator の速度係数 [mm/s/deg]'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
         DeclareLaunchArgument(
-            'current_limit', default_value='6',
+            'current_limit', default_value='7',
             description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
         DeclareLaunchArgument(
             'plotjuggler', default_value='false', description='PlotJuggler を起動するか'),
