@@ -152,7 +152,9 @@ No を押したり、PlotJuggler を自分で開いてからレイアウトを�
 | `s_cur` | `/modules` の `servo_currents` (ICS の生の値。逆転で 64 付近に跳ぶ) |
 | `s_cur_sign` | `/modules` の `servo_currents_signed` (正転 +・逆転 − の連続値) |
 
-どちらもモジュール `modules[0]` のサーボ 0〜5。
+どちらもモジュール `modules[0]` のサーボ 0〜5。下の細いグラフは `/rosout/level` で、テキストログが出た時刻に縦棒が立つ
+(高さはレベル: 20 INFO・30 WARN・40 ERROR)。文字は描けないので、内容は左の系列一覧の `/rosout/msg`・`/rosout/name` の
+値の列で見る (グラフ上でカーソルを置いた時刻の、直前のログが出る)。ライブでは ROS2 Topic Subscriber で `/modules` と `/rosout` を受ける。
 レイアウトを変えたいときは、PlotJuggler の File → Save Layout で `src/mocube_sim/plotjuggler/mocube.xml` に上書きし、
 `colcon build --packages-select mocube_sim` をしてから launch を起動し直す
 (保存したファイルに `previouslyLoaded_Datafiles` (前に開いた .mcap のパス) が入っていたら消しておく)。
