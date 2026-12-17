@@ -5,3 +5,4 @@ log
 firmware/venv_pio
 devices.json
 *:Zone.Identifier
+__pycache__/
