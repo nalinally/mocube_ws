@@ -13,3 +13,7 @@
 [submodule "src/mocube_executor"]
 	path = src/mocube_executor
 	url = git@github.com:nalinally/mocube_executor.git
+[submodule "external/modular-robotics"]
+	path = external/modular-robotics
+	url = https://github.com/Modular-Robotics-Group/modular-robotics.git
+	branch = release
