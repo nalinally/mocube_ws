@@ -30,6 +30,15 @@ def test_servo_moves_neighbor_with_own_speed_gain():
     assert np.allclose(world.positions()[0], 0.0)
 
 
+def test_smallest_id_stays_fixed_without_id0():
+    # 計画の ID は 1 から。ID0 がいなければ最小の ID1 が床に対して動かない
+    world = make_world({1: (0, 0, 0), 2: (0, 1, 0)})
+    world.send(1, b'KRS,setPos,1,10')
+    run(world, 2.0)
+    assert np.allclose(world.positions()[1], 0.0)
+    assert world.positions()[2][0] == pytest.approx(0.02, abs=1e-6)
+
+
 def test_free_and_stop_do_not_move():
     world = make_world()
     world.send(0, b'KRS,setPos,1,0')
