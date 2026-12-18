@@ -30,7 +30,7 @@ PORT=${1:-/dev/ttyACM0}
 WS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 FW=$WS/firmware/mocube_main
 # sim window で使う計画と ROS_DOMAIN_ID
-SIM_PLAN=$WS/src/mocube_planner/results/l_wall_to_floor_commands.json
+SIM_PLAN=$WS/src/mocube_planner/results/bench_to_tower_commands.json
 SIM_DOMAIN=77
 
 if tmux has-session -t "$SESSION" 2>/dev/null; then
