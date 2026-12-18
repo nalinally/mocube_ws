@@ -33,10 +33,10 @@ def test_servo_moves_neighbor_with_own_speed_gain():
 def test_id1_stays_fixed_even_with_id0():
     # ID0 がいても、床に対して動かないのは ID1 (state_estimator と同じ)
     world = make_world({0: (0, -1, 0), 1: (0, 0, 0)})
-    world.send(1, b'KRS,setPos,4,10')  # 1 の l 面の正回転で、-y 側の 0 が -z に動く
+    world.send(1, b'KRS,setPos,4,10')  # 1 の l 面の正回転で、-y 側の 0 が +z に動く
     run(world, 2.0)
     assert np.allclose(world.positions()[1], 0.0)
-    assert world.positions()[0][2] == pytest.approx(-0.02, abs=1e-6)
+    assert world.positions()[0][2] == pytest.approx(0.02, abs=1e-6)
 
 
 def test_smallest_id_stays_fixed_without_id1():
