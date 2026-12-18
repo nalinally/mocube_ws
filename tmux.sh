@@ -15,7 +15,7 @@
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
 #            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
 #            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
-#            計画は $PLAN (既定は l_wall_to_floor)。
+#            計画は $PLAN (既定は bench_to_tower: 5 台、4 手。real window も同じ計画)。
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
@@ -29,7 +29,7 @@ SESSION=mocube
 PORT=${1:-/dev/ttyACM0}
 WS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 FW=$WS/firmware/mocube_main
-# sim window で使う計画と ROS_DOMAIN_ID
+# real と sim の window で使う計画 ($PLAN) と、sim の ROS_DOMAIN_ID
 SIM_PLAN=$WS/src/mocube_planner/results/bench_to_tower_commands.json
 SIM_DOMAIN=77
 
