@@ -35,7 +35,7 @@ class ModuleSim(Node):
 
         layout_file = self.declare_parameter('layout_file', '').value
         edge_length = self.declare_parameter('edge_length_mm', 113.1).value / 1000.0
-        speed_gain = self.declare_parameter('speed_gain_mm', 0.2).value / 1000.0
+        speed_gain = self.declare_parameter('speed_gain_mm', 2.5705).value / 1000.0
         ir_range = self.declare_parameter('ir_range', 0.1).value
         contact_tolerance = self.declare_parameter('contact_tolerance', 0.1).value
         beacon_period = self.declare_parameter('beacon_period', 0.1).value

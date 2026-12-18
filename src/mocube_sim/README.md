@@ -59,7 +59,7 @@ ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json ir_range:=0.02
 |---|---|---|
 | `plan_file` | (必須) | 計画の JSON。初期配置にも使う |
 | `ir_range` | 0.1 | `module_sim` の `ir_range`。0.1 では `l_wall_to_floor` が 3 手目で失敗する (下の「試した結果」) |
-| `sim_speed_gain_mm` | 0.2 | `module_sim` の `speed_gain_mm` (推定は 0.2 のまま) |
+| `sim_speed_gain_mm` | 2.5705 | `module_sim` の `speed_gain_mm` (推定は 2.5705 のまま) |
 | `run_plan` | true | false なら `plan_executor` を起動しない (別のターミナルで手で起動する) |
 | `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
 | `rviz` | true | RViz を起動するか |
@@ -112,7 +112,7 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `run_plan` | false | `plan_executor` を起動するか。実機が動くので既定は false |
 | `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
 | `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
-| `speed_gain_mm` | 0.2 | `state_estimator` の速度係数 [mm/s/deg] |
+| `speed_gain_mm` | 2.5705 | `state_estimator` の速度係数 [mm/s/deg] |
 | `rviz` | true | RViz を起動するか |
 | `current_limit` | 6 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、6 ≒ 0.6 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
 | `plotjuggler` | false | PlotJuggler を起動するか |
@@ -210,7 +210,7 @@ ros2 service call /sim/set_grid_positions mocube_msgs/srv/SetGridPositions \
 |---|---|---|
 | `layout_file` | (必須) | 初期配置 (YAML または計画の JSON) |
 | `edge_length_mm` | 113.1 | モジュールの一辺 [mm] |
-| `speed_gain_mm` | 0.2 | 回転指令 1 deg あたりの本当の相対移動速度 [mm/s]。`state_estimator` と別 |
+| `speed_gain_mm` | 2.5705 | 回転指令 1 deg あたりの本当の相対移動速度 [mm/s]。`state_estimator` と別 |
 | `ir_range` | 0.1 | 赤外線を受ける、向かい合う面の中心のずれの上限 (一辺に対する割合)。実機では未測定 |
 | `contact_tolerance` | 0.1 | 接触判定の許容 (一辺に対する割合)。`state_estimator` と同じ意味 |
 | `beacon_period` | 0.1 | 赤外線ビーコンの周期 [s] (ファームの `IR_BEACON_INTERVAL_MS`) |

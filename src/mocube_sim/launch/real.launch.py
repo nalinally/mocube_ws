@@ -186,7 +186,7 @@ def generate_launch_description():
             'initial_positions_file', default_value='',
             description='state_estimator の初期配置 (YAML)。空なら赤外線で見えた順に置く'),
         DeclareLaunchArgument(
-            'speed_gain_mm', default_value='0.2',
+            'speed_gain_mm', default_value='2.5705',
             description='state_estimator の速度係数 [mm/s/deg]'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
         DeclareLaunchArgument(

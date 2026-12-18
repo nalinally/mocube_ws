@@ -28,7 +28,7 @@ def generate_launch_description():
             'ir_range', default_value='0.1',
             description='赤外線を受ける面の中心のずれ (一辺に対する割合)'),
         DeclareLaunchArgument(
-            'sim_speed_gain_mm', default_value='0.2',
+            'sim_speed_gain_mm', default_value='2.5705',
             description='シミュレータの本当の速度係数 [mm/s/deg]。推定とずらして試せる'),
         DeclareLaunchArgument(
             'run_plan', default_value='true', description='plan_executor を起動するか'),
