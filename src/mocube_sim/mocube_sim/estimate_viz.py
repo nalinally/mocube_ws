@@ -6,7 +6,7 @@ estimate_viz ノード: 実機で、位置推定の結果を RViz 用のマー�
 
   購読: /module_states (ModuleStates)。localized のモジュールを推定の位置に描く
         /modules (Modules)。online でないモジュールを赤で描く。
-          online だがまだ localized でない (ID0 側から赤外線でたどれていない) モジュールは、
+          online だがまだ localized でない (原点のモジュールから赤外線でたどれていない) モジュールは、
           構造から離れた待機列に半透明の黄で描く (電源を入れたことが見えるように)
   出力: /estimate/markers (MarkerArray)
 """

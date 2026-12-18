@@ -91,7 +91,7 @@ class World:
         self._physics = Estimator(edge_length, speed_gain, 0.0, contact_tolerance)
         self._physics.update_modules([(module_id, True) for module_id in layout])
         self._physics.set_grid_positions(layout, start)
-        # 床に対して動かないモジュール。ID0 がいれば ID0、いなければ最小の ID (state_estimator と同じ)
+        # 床に対して動かないモジュール。ID1 がいれば ID1、いなければ最小の ID (state_estimator と同じ)
         self._physics.anchor_id = min(layout)
 
         self.modules = {}

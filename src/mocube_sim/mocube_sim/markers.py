@@ -1,7 +1,7 @@
 """
 RViz 用のマーカーを作る.
 
-- 本当の位置: 塗りつぶした立方体と ID の文字。止まっているものは灰色、動いているものは橙、ID0 は濃い灰色
+- 本当の位置: 塗りつぶした立方体と ID の文字。止まっているものは灰色、動いているものは橙、原点の ID1 は濃い灰色
 - 推定の位置 (/module_states): 立方体の枠線。本当の位置とのずれが目で見える
 - 実機 (estimate_viz): 本当の位置が無いので、推定の位置を立方体で描く。オフラインのモジュールは赤、
   オンラインだが位置がまだ決まっていないモジュールは離れた待機列に半透明の黄で描く
@@ -10,6 +10,7 @@ RViz 用のマーカーを作る.
 from itertools import product
 
 from geometry_msgs.msg import Point
+from mocube_estimator.estimator import FIXED_ID
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker
 
@@ -54,7 +55,7 @@ def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=()
             color = OFFLINE
         elif speed > MOVING_SPEED:
             color = MOVING
-        elif module_id == 0:
+        elif module_id == FIXED_ID:
             color = FIXED
         else:
             color = STILL

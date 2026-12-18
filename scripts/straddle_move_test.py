@@ -3,16 +3,17 @@ r"""
 1 台のモジュールを、隣り合う 2 台をまたぐように 1 マスだけ動かし、赤外線が反応したら止める (1 回だけ).
 
 既定の並び (格子座標、f 面 = +x, r 面 = +y, u 面 = +z):
-  ID0 (0,0,0) と ID1 (1,0,0) が x に並び、ID2 (0,1,0) が ID0 の r 側にいる。
-  ID2 を +x へ 1 マス動かして ID1 の r 側 (1,1,0) に移す。動いている間 ID2 は ID0 と ID1 をまたぐ。
-回すサーボと向きは mocube_planner の servo_commands で並びから決める (既定では ID0 と ID1 の r 面のサーボ)。
+  ID1 (0,0,0) と ID2 (1,0,0) が x に並び、ID3 (0,1,0) が ID1 の r 側にいる。
+  ID3 を +x へ 1 マス動かして ID2 の r 側 (1,1,0) に移す。動いている間 ID3 は ID1 と ID2 をまたぐ。
+回すサーボと向きは mocube_planner の servo_commands で並びから決める (既定では ID1 と ID2 の r 面のサーボ)。
+ID は実機と計画と同じ 1 始まり (state_estimator は ID1 を原点に置いて固定する)。
 
 動き (move_server の止め方と同じ 2 段):
   1. --speed の速さで --fast-time 秒動かす
   2. --slow の速さに落として、赤外線が反応するまで動かす (行き過ぎないように)
   速い間に反応したら、そこで止める。
 
-「赤外線が反応した」とは、手で新しくできる接触の赤外線 (既定では ID1 の r 面が ID2 のビーコンを受ける) を
+「赤外線が反応した」とは、手で新しくできる接触の赤外線 (既定では ID2 の r 面が ID3 のビーコンを受ける) を
 動かし始めてから受けたこと (始める前から受け続けていた場合は、GAP 秒以上途切れてから再び受けたこと)。
 新しい接触が複数あるときは、どれか 1 つでも受けたら止める。
 ゆっくりになってから --timeout 秒たっても反応しなければ止める。
@@ -20,7 +21,7 @@ r"""
 device_manager が動いている状態で、ROS の環境を読み込んでから実行する:
   python3 scripts/straddle_move_test.py --dry-run     # 回すサーボと待つ赤外線を表示するだけ
   python3 scripts/straddle_move_test.py
-  python3 scripts/straddle_move_test.py --layout 0:0,0,0 1:1,0,0 2:0,1,0 --mover 2 --step 1,0,0 \
+  python3 scripts/straddle_move_test.py --layout 1:0,0,0 2:1,0,0 3:0,1,0 --mover 3 --step 1,0,0 \
       --speed 100 --fast-time 1.0 --slow 30 --timeout 10
 
 --fast-time を指定しなければ、仮の速度係数 (speed_gain_mm) で 1 マスにかかる時間の 0.9 倍にする。
@@ -179,9 +180,9 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--layout', type=parse_placement, nargs='+',
-                        default=[(0, (0, 0, 0)), (1, (1, 0, 0)), (2, (0, 1, 0))],
-                        help='並び "ID:x,y,z" (既定: 0:0,0,0 1:1,0,0 2:0,1,0)')
-    parser.add_argument('--mover', type=int, default=2, help='動かすモジュールの ID (既定: 2)')
+                        default=[(1, (0, 0, 0)), (2, (1, 0, 0)), (3, (0, 1, 0))],
+                        help='並び "ID:x,y,z" (既定: 1:0,0,0 2:1,0,0 3:0,1,0)')
+    parser.add_argument('--mover', type=int, default=3, help='動かすモジュールの ID (既定: 3)')
     parser.add_argument('--step', type=parse_cell, default=(1, 0, 0),
                         help='動かす向き (1 マス、既定: 1,0,0)')
     parser.add_argument('--speed', type=float, default=100.0,
