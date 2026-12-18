@@ -15,6 +15,12 @@ Visualization Manager:
         Z: -0.05655
       Color: 160; 160; 164
       Alpha: 0.5
+    - Class: rviz_default_plugins/Axes
+      Name: 原点 (world)
+      Enabled: true
+      Reference Frame: world
+      Length: 0.15
+      Radius: 0.006
     - Class: rviz_default_plugins/MarkerArray
       Name: mocube (本当の位置 + 推定の枠線)
       Enabled: true
