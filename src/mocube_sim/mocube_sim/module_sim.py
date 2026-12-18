@@ -38,6 +38,7 @@ class ModuleSim(Node):
         speed_gain = self.declare_parameter('speed_gain_mm', 2.5705).value / 1000.0
         ir_range = self.declare_parameter('ir_range', 0.1).value
         contact_tolerance = self.declare_parameter('contact_tolerance', 0.1).value
+        snap_range = self.declare_parameter('snap_range', 0.1).value
         beacon_period = self.declare_parameter('beacon_period', 0.1).value
         heartbeat_period = self.declare_parameter('heartbeat_period', 1.0).value
         timeout = self.declare_parameter('timeout', 3.0).value
@@ -54,7 +55,7 @@ class ModuleSim(Node):
             layout, edge_length, speed_gain, time.time(),
             ir_range=ir_range, contact_tolerance=contact_tolerance,
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
-            timeout=timeout, watchdog=watchdog)
+            timeout=timeout, watchdog=watchdog, snap_range=snap_range)
         self.get_logger().info(
             f'Simulating {len(layout)} modules from {layout_file} '
             f'(speed_gain_mm={speed_gain * 1000.0:g}, ir_range={ir_range:g})')

@@ -5,6 +5,9 @@ ROS に依存しないので単体テストできる。ノードは module_sim.p
 
 - 動き: サーボの回転指令から、位置推定 (mocube_estimator) と同じ理想モデルで本当の位置を進める。
   速度係数 speed_gain は推定とは別に与える (推定の値とずらして行き過ぎや手前止まりを試せる)
+- 止まったときのそろい: 止まっているモジュールが格子点から snap_range (一辺に対する割合) 以内に
+  いれば、その格子点に寄せる。実機で面どうしがかみ合ってそろう動きのまね (確かめていない)。
+  寄せないと、赤外線で推定は格子点に戻るのに本当の位置は手前のままで、ずれが手ごとにたまる
 - 赤外線: 各モジュールが beacon_period ごとに自分の ID を送る。向かい合う面の中心の
   面内のずれが ir_range (一辺に対する割合) 以内なら、負の側のモジュールの u / r / f 面が受ける
 - 台帳: device_manager と同じく、受けた時刻を受信器ごとに上書きするだけで消さない。
@@ -66,7 +69,7 @@ class World:
 
     def __init__(self, layout, edge_length, speed_gain, start,
                  ir_range=0.1, contact_tolerance=0.1, beacon_period=0.1,
-                 heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S):
+                 heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1):
         """
         パラメータ.
 
@@ -74,9 +77,11 @@ class World:
         edge_length: 一辺 [m]
         speed_gain: 回転指令 1 deg あたりの本当の相対移動速度 [m/s]
         start: 開始時刻 [s] (UNIX time)
+        snap_range: 止まったモジュールを格子点に寄せる距離 (一辺に対する割合)。0 なら寄せない
         """
         self.edge_length = edge_length
         self.ir_range = ir_range
+        self.snap_range = snap_range
         self.beacon_period = beacon_period
         self.heartbeat_period = heartbeat_period
         self.timeout = timeout
@@ -131,6 +136,7 @@ class World:
             module.firmware.update(now)
             self._physics.modules[module.id].commands = list(module.firmware.angles)
         self._physics.step(dt)
+        self._snap_stopped()
         self.time = now
 
         for module in self.modules.values():
@@ -149,6 +155,19 @@ class World:
                 module.next_beacon = self._next(module.next_beacon, self.beacon_period, now)
         if senders:
             self._receive_beacons(senders, now)
+
+    def _snap_stopped(self):
+        """止まっていて格子点に近いモジュールを、その格子点に寄せる."""
+        if self.snap_range <= 0.0:
+            return
+        limit = self.snap_range * self.edge_length
+        for module_id, velocity in self._physics.velocities().items():
+            if np.any(np.abs(velocity) > 1e-9):
+                continue
+            module = self._physics.modules[module_id]
+            grid = np.rint(module.position / self.edge_length) * self.edge_length
+            if np.all(np.abs(module.position - grid) <= limit):
+                module.position = grid
 
     @staticmethod
     def _next(scheduled, period, now):

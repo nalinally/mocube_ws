@@ -28,6 +28,9 @@ def generate_launch_description():
             'ir_range', default_value='0.1',
             description='赤外線を受ける面の中心のずれ (一辺に対する割合)'),
         DeclareLaunchArgument(
+            'snap_range', default_value='0.1',
+            description='止まったモジュールを格子点に寄せる距離 (一辺に対する割合)。0 なら寄せない'),
+        DeclareLaunchArgument(
             'sim_speed_gain_mm', default_value='2.5705',
             description='シミュレータの本当の速度係数 [mm/s/deg]。推定とずらして試せる'),
         DeclareLaunchArgument(
@@ -42,6 +45,7 @@ def generate_launch_description():
             parameters=[{
                 'layout_file': plan_file,
                 'ir_range': LaunchConfiguration('ir_range'),
+                'snap_range': LaunchConfiguration('snap_range'),
                 'speed_gain_mm': LaunchConfiguration('sim_speed_gain_mm'),
             }]),
         Node(package='mocube_estimator', executable='state_estimator', output='screen'),

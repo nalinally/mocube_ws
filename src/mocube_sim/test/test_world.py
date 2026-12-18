@@ -39,10 +39,39 @@ def test_free_and_stop_do_not_move():
 
 
 def test_watchdog_stops_motion():
-    world = make_world()
+    world = make_world(snap_range=0.0)
     world.send(0, b'KRS,setPosWd,1,10')
     run(world, 3.0)
     assert world.positions()[1][0] == pytest.approx(0.01, abs=2e-4)
+
+
+def slide_world():
+    # 1 が 0 の横を +x に滑り、2 の横へ移る (0 と 2 の r 面 (サーボ 1) を同じ向きに回す)
+    return make_world({0: (0, 0, 0), 1: (0, 1, 0), 2: (1, 0, 0)})
+
+
+def drive(world, angle):
+    for module_id in (0, 2):
+        world.send(module_id, f'KRS,setPos,1,{angle}'.encode())
+
+
+def test_stopped_module_snaps_to_nearby_grid():
+    world = slide_world()
+    drive(world, 100)  # 0.1 m/s
+    run(world, 1.03)  # 0.103 m: 1 マス (0.1131 m) の手前 10 mm
+    assert world.positions()[1][0] == pytest.approx(0.103, abs=1e-6)  # 動いている間は寄せない
+    drive(world, 0)
+    run(world, 1.05)
+    assert np.allclose(world.positions()[1], (EDGE, EDGE, 0))
+
+
+def test_stopped_module_far_from_grid_stays():
+    world = slide_world()
+    drive(world, 100)
+    run(world, 0.5)  # 0.05 m: 格子点から遠い
+    drive(world, 0)
+    run(world, 0.6)
+    assert world.positions()[1][0] == pytest.approx(0.05, abs=1e-6)
 
 
 def test_ir_received_only_by_negative_side_when_aligned():

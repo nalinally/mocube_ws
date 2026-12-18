@@ -52,13 +52,14 @@ ros2 run mocube_sim module_sim --ros-args -p layout_file:=plan.json -p speed_gai
 `plan_delay` 秒後に `plan_executor` が計画を実行します。`plan_file` は絶対パスで渡します。
 
 ```bash
-ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json ir_range:=0.02
+ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json
 ```
 
 | 引数 | 既定値 | 内容 |
 |---|---|---|
 | `plan_file` | (必須) | 計画の JSON。初期配置にも使う |
-| `ir_range` | 0.1 | `module_sim` の `ir_range`。0.1 では `l_wall_to_floor` が 3 手目で失敗する (下の「試した結果」) |
+| `ir_range` | 0.1 | `module_sim` の `ir_range` |
+| `snap_range` | 0.1 | `module_sim` の `snap_range`。0 にすると、`ir_range` 0.1 で手前止まりがたまって失敗する (下の「試した結果」) |
 | `sim_speed_gain_mm` | 2.5705 | `module_sim` の `speed_gain_mm` (推定は 2.5705 のまま) |
 | `run_plan` | true | false なら `plan_executor` を起動しない (別のターミナルで手で起動する) |
 | `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
@@ -212,6 +213,7 @@ ros2 service call /sim/set_grid_positions mocube_msgs/srv/SetGridPositions \
 | `edge_length_mm` | 113.1 | モジュールの一辺 [mm] |
 | `speed_gain_mm` | 2.5705 | 回転指令 1 deg あたりの本当の相対移動速度 [mm/s]。`state_estimator` と別 |
 | `ir_range` | 0.1 | 赤外線を受ける、向かい合う面の中心のずれの上限 (一辺に対する割合)。実機では未測定 |
+| `snap_range` | 0.1 | 止まっているモジュールが格子点からこの距離 (一辺に対する割合) 以内なら、その格子点に寄せる。実機で面どうしがかみ合ってそろう動きのまね (実機では確かめていない)。0 なら寄せない |
 | `contact_tolerance` | 0.1 | 接触判定の許容 (一辺に対する割合)。`state_estimator` と同じ意味 |
 | `beacon_period` | 0.1 | 赤外線ビーコンの周期 [s] (ファームの `IR_BEACON_INTERVAL_MS`) |
 | `heartbeat_period` | 1.0 | HEARTBEAT の周期 [s] (ファームの `HEARTBEAT_INTERVAL_MS`) |
@@ -274,6 +276,13 @@ colcon test --packages-select mocube_sim && colcon test-result --verbose
 
 `mocube_executor` の制限「赤外線が格子点の手前で受かると、その場で止まります」が、手をまたいで積み上がって起きます。
 実機での赤外線の受かる範囲を測り、`ir_range` に入れて確かめる必要があります。
+
+2026-12-18 に、止まったモジュールを格子点に寄せる `snap_range` (既定 0.1) を足しました。
+手前で止まっても本当の位置が格子点にそろうので、ずれがたまりません。
+`bench_to_tower` は、寄せないと 5 手目 (ID3 (2,0,2)→(1,0,2)) で失敗します。
+4 手目までに ID3 が本当は格子点から x に +0.095、z に −0.19 マスずれ、`4.u ← 3` が受かる範囲に入らないためです。
+寄せると、`ir_range` 0.1 のまま 6 手とも成功します (ROS を使わない再生で確認)。
+実機で本当にかみ合ってそろうかは確かめていません。
 
 ## 制限
 
