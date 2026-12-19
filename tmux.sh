@@ -3,6 +3,7 @@
 #
 #   ./tmux.sh                 # ポートは /dev/ttyACM0
 #   ./tmux.sh /dev/ttyACM1    # 書き込み・シリアルモニタのポートを指定
+#   ORIGIN_ID=1 ./tmux.sh     # 原点に固定するモジュールの ID (既定は 3)。real と sim の launch に origin_id:= で渡す
 #
 # window:
 #   claude : Claude Code
@@ -16,7 +17,8 @@
 #            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
 #            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
 #            計画は $PLAN (既定は u_to_t: U 字から T 字へ。5 台、4 手。計画の ID1 は U 字の床の真ん中。real window も同じ計画)。
-#            原点に固定するモジュールは launch の origin_id:= で変えられる (既定は ID3。sim では計画の ID1 を ID3 に付け替えて置く)。
+#            原点に固定するモジュールは $ORIGIN_ID (既定は ID3。sim では計画の ID1 を ID3 に付け替えて置く)。
+#            ペインで export ORIGIN_ID=... し直してから launch すれば、セッションを作り直さずに変えられる
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
@@ -33,6 +35,8 @@ FW=$WS/firmware/mocube_main
 # real と sim の window で使う計画 ($PLAN) と、sim の ROS_DOMAIN_ID
 SIM_PLAN=$WS/src/mocube_planner/results/u_to_t_commands.json
 SIM_DOMAIN=77
+# 原点に固定するモジュールの ID (real と sim の launch の origin_id)
+ORIGIN_ID=${ORIGIN_ID:-3}
 
 if tmux has-session -t "$SESSION" 2>/dev/null; then
     if [ -n "${TMUX:-}" ]; then
@@ -53,9 +57,9 @@ REAL_TELEOP=$(tmux split-window -t "$REAL_PLAN_PANE" -v -c "$WS" -P -F '#{pane_i
 REAL_PLOT=$(tmux split-window -t "$REAL_TELEOP" -v -l 6 -c "$WS" -P -F '#{pane_id}')
 REAL_BUILD=$(tmux split-window -t "$REAL_MAIN" -v -l 30% -c "$WS" -P -F '#{pane_id}')
 for pane in "$REAL_MAIN" "$REAL_BUILD" "$REAL_PLAN_PANE" "$REAL_TELEOP" "$REAL_PLOT"; do
-    tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN && clear" Enter
+    tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN ORIGIN_ID=$ORIGIN_ID && clear" Enter
 done
-tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true'
+tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$REAL_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$REAL_PLAN_PANE" \
     'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
@@ -71,10 +75,10 @@ SIM_PLOT=$(tmux split-window -t "$SIM_ECHO" -v -l 6 -c "$WS" -P -F '#{pane_id}')
 SIM_BUILD=$(tmux split-window -t "$SIM_MAIN" -v -l 30% -c "$WS" -P -F '#{pane_id}')
 for pane in "$SIM_MAIN" "$SIM_BUILD" "$SIM_PLAN_PANE" "$SIM_ECHO" "$SIM_PLOT"; do
     tmux send-keys -t "$pane" \
-        "source install/setup.bash && export ROS_DOMAIN_ID=$SIM_DOMAIN PLAN=$SIM_PLAN && clear" Enter
+        "source install/setup.bash && export ROS_DOMAIN_ID=$SIM_DOMAIN PLAN=$SIM_PLAN ORIGIN_ID=$ORIGIN_ID && clear" Enter
 done
 tmux send-keys -t "$SIM_MAIN" \
-    'ros2 launch mocube_sim demo.launch.py plan_file:=$PLAN ir_range:=0.02 run_plan:=false'
+    'ros2 launch mocube_sim demo.launch.py plan_file:=$PLAN ir_range:=0.02 run_plan:=false origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$SIM_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$SIM_PLAN_PANE" \
     'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
