@@ -15,7 +15,8 @@
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
 #            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
 #            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
-#            計画は $PLAN (既定は u_to_t: U 字から T 字へ。5 台、4 手。ID1 は U 字の床の真ん中。real window も同じ計画)。
+#            計画は $PLAN (既定は u_to_t: U 字から T 字へ。5 台、4 手。計画の ID1 は U 字の床の真ん中。real window も同じ計画)。
+#            原点に固定するモジュールは launch の origin_id:= で変えられる (既定は ID3。sim では計画の ID1 を ID3 に付け替えて置く)。
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む

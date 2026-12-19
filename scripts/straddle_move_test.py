@@ -6,7 +6,7 @@ r"""
   ID1 (0,0,0) と ID2 (1,0,0) が x に並び、ID3 (0,1,0) が ID1 の r 側にいる。
   ID3 を +x へ 1 マス動かして ID2 の r 側 (1,1,0) に移す。動いている間 ID3 は ID1 と ID2 をまたぐ。
 回すサーボと向きは mocube_planner の servo_commands で並びから決める (既定では ID1 と ID2 の r 面のサーボ)。
-ID は実機と計画と同じ 1 始まり (state_estimator は ID1 を原点に置いて固定する)。
+ID は実機と計画と同じ 1 始まり (servo_commands は計画と同じく ID1 を固定とみなす。state_estimator の原点は origin_id で、既定は ID3)。
 
 動き (move_server の止め方と同じ 2 段):
   1. --speed の速さで --fast-time 秒動かす

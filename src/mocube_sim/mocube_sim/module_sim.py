@@ -18,6 +18,7 @@ import time
 from geometry_msgs.msg import Point
 from mocube_bridge.device_manager import to_servo_packet
 from mocube_bridge.protocol import ProtocolError
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from mocube_msgs.msg import IrReceiver, Module, Modules, ModuleState, ModuleStates, ServoCommands
 from mocube_msgs.srv import SetGridPositions
 from mocube_sim.markers import estimate_markers, true_markers
@@ -34,6 +35,9 @@ class ModuleSim(Node):
         super().__init__('module_sim')
 
         layout_file = self.declare_parameter('layout_file', '').value
+        # 床に対して動かないモジュール (state_estimator の origin_id と揃える)。
+        # 計画の JSON から読むときは、計画の ID1 (原点) をこの ID に付け替える
+        origin_id = self.declare_parameter('origin_id', DEFAULT_ORIGIN_ID).value
         edge_length = self.declare_parameter('edge_length_mm', 113.1).value / 1000.0
         speed_gain = self.declare_parameter('speed_gain_mm', 2.5705).value / 1000.0
         ir_range = self.declare_parameter('ir_range', 0.1).value
@@ -50,15 +54,16 @@ class ModuleSim(Node):
 
         if not layout_file:
             raise ValueError('layout_file パラメータで初期配置を指定してください')
-        layout = load_layout(layout_file)
+        layout = load_layout(layout_file, origin_id)
         self._world = World(
             layout, edge_length, speed_gain, time.time(),
             ir_range=ir_range, contact_tolerance=contact_tolerance,
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
-            timeout=timeout, watchdog=watchdog, snap_range=snap_range)
+            timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id)
         self.get_logger().info(
             f'Simulating {len(layout)} modules from {layout_file} '
-            f'(speed_gain_mm={speed_gain * 1000.0:g}, ir_range={ir_range:g})')
+            f'(speed_gain_mm={speed_gain * 1000.0:g}, ir_range={ir_range:g}, '
+            f'fixed ID {self._world.fixed_id})')
 
         self._servo_subscription = self.create_subscription(
             ServoCommands, 'servo_commands', self._on_servo_commands, 10)
@@ -104,7 +109,7 @@ class ModuleSim(Node):
         markers = MarkerArray()
         markers.markers = (
             true_markers(self._world.positions(), self._world.velocities(),
-                         self._edge_length, self._frame_id, stamp)
+                         self._edge_length, self._frame_id, stamp, fixed_id=self._world.fixed_id)
             + estimate_markers(self._estimates, self._edge_length, self._frame_id, stamp))
         self._marker_publisher.publish(markers)
 

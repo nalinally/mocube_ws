@@ -1,7 +1,7 @@
 """
 RViz 用のマーカーを作る.
 
-- 本当の位置: 塗りつぶした立方体と ID の文字。止まっているものは灰色、動いているものは橙、原点の ID1 は濃い灰色
+- 本当の位置: 塗りつぶした立方体と ID の文字。止まっているものは灰色、動いているものは橙、原点のモジュール (origin_id、既定は ID3) は濃い灰色
 - 推定の位置 (/module_states): 立方体の枠線。本当の位置とのずれが目で見える
 - 実機 (estimate_viz): 本当の位置が無いので、推定の位置を立方体で描く。オフラインのモジュールは赤、
   オンラインだが位置がまだ決まっていないモジュールは離れた待機列に半透明の黄で描く
@@ -10,7 +10,7 @@ RViz 用のマーカーを作る.
 from itertools import product
 
 from geometry_msgs.msg import Point
-from mocube_estimator.estimator import FIXED_ID
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker
 
@@ -37,12 +37,13 @@ def _cube_edges(half):
 
 
 def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=(), ns='true',
-                 unplaced=()):
+                 unplaced=(), fixed_id=DEFAULT_ORIGIN_ID):
     """
     位置 {ID: [x, y, z]} から、立方体と ID の文字のマーカーを作る.
 
     シミュレータでは本当の位置、実機 (estimate_viz) では推定の位置を渡す。
-    offline の ID は赤、unplaced の ID は半透明の黄で描く。ns は立方体のマーカーの名前空間 (RViz で表示を切り替える単位)。
+    offline の ID は赤、unplaced の ID は半透明の黄、fixed_id (原点のモジュール) は濃い灰色で描く。
+    ns は立方体のマーカーの名前空間 (RViz で表示を切り替える単位)。
     """
     markers = []
     size = edge_length * 0.96  # 隣どうしの境目が見えるよう少し小さく
@@ -55,7 +56,7 @@ def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=()
             color = OFFLINE
         elif speed > MOVING_SPEED:
             color = MOVING
-        elif module_id == FIXED_ID:
+        elif module_id == fixed_id:
             color = FIXED
         else:
             color = STILL

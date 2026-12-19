@@ -1,6 +1,6 @@
 import json
 
-from mocube_sim.world import load_layout, NO_NEIGHBOR, World
+from mocube_sim.world import load_layout, NO_NEIGHBOR, relabel_origin, World
 import numpy as np
 import pytest
 
@@ -16,6 +16,7 @@ def run(world, until, dt=0.01):
 
 
 def make_world(layout=None, **kwargs):
+    kwargs.setdefault('origin_id', 1)  # 既定 (ID3) ではなく ID1 を固定にした並びで試す
     return World(layout or {1: (0, 0, 0), 2: (0, 1, 0)}, EDGE, GAIN, 0.0, **kwargs)
 
 
@@ -30,8 +31,8 @@ def test_servo_moves_neighbor_with_own_speed_gain():
     assert np.allclose(world.positions()[1], 0.0)
 
 
-def test_id1_stays_fixed_even_with_id0():
-    # ID0 がいても、床に対して動かないのは ID1 (state_estimator と同じ)
+def test_origin_id_stays_fixed_even_with_smaller_id():
+    # ID0 がいても、床に対して動かないのは origin_id (state_estimator と同じ)
     world = make_world({0: (0, -1, 0), 1: (0, 0, 0)})
     world.send(1, b'KRS,setPos,4,10')  # 1 の l 面の正回転で、-y 側の 0 が -z に動く
     run(world, 2.0)
@@ -39,7 +40,19 @@ def test_id1_stays_fixed_even_with_id0():
     assert world.positions()[0][2] == pytest.approx(-0.02, abs=1e-6)
 
 
-def test_smallest_id_stays_fixed_without_id1():
+def test_default_origin_is_id3():
+    world = World({1: (0, 0, 0), 2: (0, 1, 0), 3: (1, 0, 0)}, EDGE, GAIN, 0.0)
+    assert world.fixed_id == 3
+
+
+def test_relabel_origin_swaps_plan_id1():
+    layout = {1: (0, 0, 0), 2: (-1, 0, 0), 3: (1, 0, 0)}
+    assert relabel_origin(layout, 3) == {3: (0, 0, 0), 2: (-1, 0, 0), 1: (1, 0, 0)}
+    assert relabel_origin(layout, 1) == layout
+    assert relabel_origin(layout, 7) == {7: (0, 0, 0), 2: (-1, 0, 0), 3: (1, 0, 0)}
+
+
+def test_smallest_id_stays_fixed_without_origin_id():
     world = make_world({2: (0, 0, 0), 3: (0, 1, 0)})
     world.send(2, b'KRS,setPos,1,-10')
     run(world, 2.0)

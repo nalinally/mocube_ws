@@ -11,6 +11,7 @@ estimate_viz ノード: 実機で、位置推定の結果を RViz 用のマー�
   出力: /estimate/markers (MarkerArray)
 """
 
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from mocube_msgs.msg import Modules, ModuleStates
 from mocube_sim.markers import true_markers
 import rclpy
@@ -54,6 +55,8 @@ class EstimateViz(Node):
 
         self._edge_length = self.declare_parameter('edge_length_mm', 113.1).value / 1000.0
         self._frame_id = self.declare_parameter('world_frame', 'world').value
+        # 濃い灰色で描く原点のモジュール (state_estimator の origin_id と揃える)
+        self._origin_id = self.declare_parameter('origin_id', DEFAULT_ORIGIN_ID).value
 
         self._offline = set()
         self._online = set()
@@ -88,7 +91,7 @@ class EstimateViz(Node):
         markers = MarkerArray()
         markers.markers = true_markers(
             shown, velocities, self._edge_length, self._frame_id, stamp,
-            offline=self._offline, ns='estimate', unplaced=set(parked))
+            offline=self._offline, ns='estimate', unplaced=set(parked), fixed_id=self._origin_id)
         # 描かなくなったモジュールは消す
         for module_id in self._shown - set(shown):
             for ns in ('estimate', 'id'):

@@ -4,6 +4,9 @@
 起動するもの: module_sim, state_estimator, move_server, rviz2, plan_executor (plan_delay 秒後)
 
   ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json
+  ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json origin_id:=1  # 原点を ID1 に
+
+計画の ID1 (原点) は、シミュレータでは origin_id のモジュールに付け替えて置く。
 """
 
 import os
@@ -14,6 +17,7 @@ from launch.actions import DeclareLaunchArgument, TimerAction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 
 
 def generate_launch_description():
@@ -39,6 +43,9 @@ def generate_launch_description():
             'plan_delay', default_value='5.0',
             description='plan_executor を起動するまでの時間 [s] (RViz の起動を待つ)'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
+        DeclareLaunchArgument(
+            'origin_id', default_value=str(DEFAULT_ORIGIN_ID),
+            description='原点に置いて固定するモジュールの ID (state_estimator などの origin_id)'),
 
         Node(
             package='mocube_sim', executable='module_sim', output='screen',
@@ -47,8 +54,11 @@ def generate_launch_description():
                 'ir_range': LaunchConfiguration('ir_range'),
                 'snap_range': LaunchConfiguration('snap_range'),
                 'speed_gain_mm': LaunchConfiguration('sim_speed_gain_mm'),
+                'origin_id': LaunchConfiguration('origin_id'),
             }]),
-        Node(package='mocube_estimator', executable='state_estimator', output='screen'),
+        Node(
+            package='mocube_estimator', executable='state_estimator', output='screen',
+            parameters=[{'origin_id': LaunchConfiguration('origin_id')}]),
         Node(package='mocube_executor', executable='move_server', output='screen'),
         Node(
             package='rviz2', executable='rviz2', arguments=['-d', rviz_config],

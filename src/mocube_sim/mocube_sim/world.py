@@ -17,7 +17,7 @@ ROS に依存しないので単体テストできる。ノードは module_sim.p
 from dataclasses import dataclass, field
 import json
 
-from mocube_estimator.estimator import Estimator, parse_grid_positions
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID, Estimator, parse_grid_positions
 from mocube_estimator.geometry import FACES, POSITIVE_FACE
 from mocube_sim.firmware import ServoFirmware, WATCHDOG_S
 import numpy as np
@@ -32,20 +32,40 @@ def make_mac(module_id):
     return f'02:00:00:00:{(module_id >> 8) & 0xFF:02X}:{module_id & 0xFF:02X}'
 
 
-def load_layout(path):
+PLAN_ORIGIN_ID = 1  # 計画で原点に固定のモジュール (mocube_planner の STATIC_ID)
+
+
+def relabel_origin(layout, origin_id, plan_origin_id=PLAN_ORIGIN_ID):
+    """
+    計画の初期配置で原点のモジュール (plan_origin_id) が origin_id になるよう ID を付け替える.
+
+    origin_id もいれば 2 台の ID を入れ替え、いなければ plan_origin_id を origin_id に改める。
+    """
+    if origin_id == plan_origin_id or plan_origin_id not in layout:
+        return dict(layout)
+    relabeled = dict(layout)
+    relabeled[origin_id] = layout[plan_origin_id]
+    if origin_id in layout:
+        relabeled[plan_origin_id] = layout[origin_id]
+    else:
+        del relabeled[plan_origin_id]
+    return relabeled
+
+
+def load_layout(path, origin_id=PLAN_ORIGIN_ID):
     """
     初期配置を読む. {ID: (x, y, z)} を返す.
 
-    YAML の {ID: [x, y, z]} (state_estimator の initial_positions_file と同じ形)、
-    または plan で作った計画の JSON (initial を使う)。
+    YAML の {ID: [x, y, z]} (state_estimator の initial_positions_file と同じ形) は書いたまま、
+    plan で作った計画の JSON (initial を使う) は、計画の ID1 (原点) が origin_id になるよう付け替える。
     """
     with open(path, encoding='utf-8') as f:
         if path.endswith('.json'):
             data = json.load(f)
             if isinstance(data, dict) and 'initial' in data:
                 data = data['initial']
-        else:
-            data = yaml.safe_load(f)
+            return relabel_origin(parse_grid_positions(data), origin_id)
+        data = yaml.safe_load(f)
     return parse_grid_positions(data)
 
 
@@ -69,7 +89,8 @@ class World:
 
     def __init__(self, layout, edge_length, speed_gain, start,
                  ir_range=0.1, contact_tolerance=0.1, beacon_period=0.1,
-                 heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1):
+                 heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1,
+                 origin_id=DEFAULT_ORIGIN_ID):
         """
         パラメータ.
 
@@ -78,6 +99,7 @@ class World:
         speed_gain: 回転指令 1 deg あたりの本当の相対移動速度 [m/s]
         start: 開始時刻 [s] (UNIX time)
         snap_range: 止まったモジュールを格子点に寄せる距離 (一辺に対する割合)。0 なら寄せない
+        origin_id: 床に対して動かないモジュール (state_estimator の origin_id と同じ)
         """
         self.edge_length = edge_length
         self.ir_range = ir_range
@@ -88,11 +110,13 @@ class World:
         self.time = start
 
         # 動きの計算は推定と同じ理想モデル。物理側のモジュールは常に電源が入っている
-        self._physics = Estimator(edge_length, speed_gain, 0.0, contact_tolerance)
+        self._physics = Estimator(
+            edge_length, speed_gain, 0.0, contact_tolerance, origin_id=origin_id)
         self._physics.update_modules([(module_id, True) for module_id in layout])
         self._physics.set_grid_positions(layout, start)
-        # 床に対して動かないモジュール。ID1 がいれば ID1、いなければ最小の ID (state_estimator と同じ)
-        self._physics.anchor_id = min(layout)
+        # 床に対して動かないモジュール。origin_id がいれば origin_id、いなければ最小の ID (state_estimator と同じ)
+        self._physics.anchor_id = origin_id if origin_id in layout else min(layout)
+        self.fixed_id = self._physics.anchor_id
 
         self.modules = {}
         for k, module_id in enumerate(sorted(layout)):

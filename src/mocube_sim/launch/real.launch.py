@@ -12,6 +12,7 @@
   ros2 launch mocube_sim real.launch.py record:=true                       # rosbag に記録
   ros2 launch mocube_sim real.launch.py record:=true title:=電流の確認       # タイトルを聞かない
   ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json
+  ros2 launch mocube_sim real.launch.py origin_id:=1                        # 原点を ID1 に (既定は ID3)
 
 rosbag は <bag_dir>/<年月日_時分秒>.mcap に記録する (ディレクトリにせず 1 ファイル)。
 Ctrl+C で全部が止まったあと、端末でタイトルを聞き、次の 2 つの名前の先頭に <タイトル>_ をつける
@@ -42,6 +43,7 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from mocube_bridge.log_title import discard, find_log_file, rename_with_title, wants_discard
+from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from rclpy.logging import get_logging_directory
 
 # 記録するトピック。replay.launch.py で推定の結果を見るのに要るもの + 推定の入力
@@ -151,9 +153,12 @@ def generate_launch_description():
             parameters=[{
                 'initial_positions_file': LaunchConfiguration('initial_positions_file'),
                 'speed_gain_mm': LaunchConfiguration('speed_gain_mm'),
+                'origin_id': LaunchConfiguration('origin_id'),
             }]),
         Node(package='mocube_executor', executable='move_server', output='screen'),
-        Node(package='mocube_sim', executable='estimate_viz', output='screen'),
+        Node(
+            package='mocube_sim', executable='estimate_viz', output='screen',
+            parameters=[{'origin_id': LaunchConfiguration('origin_id')}]),
         Node(
             package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
             condition=IfCondition(LaunchConfiguration('rviz'))),
@@ -189,6 +194,9 @@ def generate_launch_description():
             'speed_gain_mm', default_value='2.5705',
             description='state_estimator の速度係数 [mm/s/deg]'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
+        DeclareLaunchArgument(
+            'origin_id', default_value=str(DEFAULT_ORIGIN_ID),
+            description='原点に置いて固定するモジュールの ID (state_estimator などの origin_id)'),
         DeclareLaunchArgument(
             'current_limit', default_value='7',
             description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
