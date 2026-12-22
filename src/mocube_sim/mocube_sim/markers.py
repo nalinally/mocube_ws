@@ -21,6 +21,10 @@ TEXT = ColorRGBA(r=1.0, g=1.0, b=1.0, a=1.0)
 ESTIMATE = ColorRGBA(r=0.1, g=0.8, b=1.0, a=1.0)
 OFFLINE = ColorRGBA(r=0.85, g=0.2, b=0.2, a=0.9)
 UNPLACED = ColorRGBA(r=0.95, g=0.85, b=0.2, a=0.4)
+OBSTACLE = ColorRGBA(r=0.55, g=0.42, b=0.3, a=0.85)
+FLOOR = ColorRGBA(r=0.45, g=0.45, b=0.45, a=0.35)
+PAYLOAD = ColorRGBA(r=0.2, g=0.45, b=0.95, a=0.95)
+GOAL = ColorRGBA(r=0.2, g=0.85, b=0.3, a=0.35)
 
 MOVING_SPEED = 1e-5  # これより速ければ動いているとみなす [m/s]
 
@@ -114,3 +118,50 @@ def estimate_markers(positions, edge_length, frame_id, stamp):
                     y=float(position[1] + corner[1]),
                     z=float(position[2] + corner[2])))
     return [marker]
+
+
+def environment_markers(environment, around, edge_length, frame_id):
+    """
+    床・溝・障害物 (mocube_planner の Environment) を、セルごとの立方体のマーカー 2 つ (床と障害物) にする.
+
+    around はモジュールの格子座標の並び (床が無限のとき、その周りだけ描く)。stamp は呼ぶ側で入れる。
+    """
+    floor = Marker()
+    floor.ns = 'floor'
+    obstacle = Marker()
+    obstacle.ns = 'obstacle'
+    for marker, color in ((floor, FLOOR), (obstacle, OBSTACLE)):
+        marker.header.frame_id = frame_id
+        marker.id = 0
+        marker.type = Marker.CUBE_LIST
+        marker.action = Marker.ADD
+        marker.pose.orientation.w = 1.0
+        marker.scale.x = marker.scale.y = marker.scale.z = edge_length
+        marker.color = color
+    for cell in sorted(environment.display_cells(around=around)):
+        point = Point(x=cell[0] * edge_length, y=cell[1] * edge_length, z=cell[2] * edge_length)
+        (floor if cell[2] < 0 else obstacle).points.append(point)
+    return [m for m in (floor, obstacle) if m.points]
+
+
+def payload_markers(position, goal, edge_length, frame_id, stamp):
+    """物 (青い箱、一辺の 0.8 倍) と運ぶ先 (緑の半透明) のマーカー. position は中心 [m]、goal は格子座標."""
+    markers = []
+    for ns, center, color, scale in (
+            ('payload', position, PAYLOAD, 0.8),
+            ('payload_goal', None if goal is None else [v * edge_length for v in goal], GOAL, 0.9)):
+        if center is None:
+            continue
+        marker = Marker()
+        marker.header.frame_id = frame_id
+        marker.header.stamp = stamp
+        marker.ns = ns
+        marker.id = 0
+        marker.type = Marker.CUBE
+        marker.action = Marker.ADD
+        marker.pose.position = Point(x=float(center[0]), y=float(center[1]), z=float(center[2]))
+        marker.pose.orientation.w = 1.0
+        marker.scale.x = marker.scale.y = marker.scale.z = edge_length * scale
+        marker.color = color
+        markers.append(marker)
+    return markers

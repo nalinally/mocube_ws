@@ -21,8 +21,11 @@ from mocube_bridge.protocol import ProtocolError
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from mocube_msgs.msg import IrReceiver, Module, Modules, ModuleState, ModuleStates, ServoCommands
 from mocube_msgs.srv import SetGridPositions
-from mocube_sim.markers import estimate_markers, true_markers
-from mocube_sim.world import load_layout, World
+from mocube_planner.environment import load_environment
+from mocube_sim.markers import (
+    environment_markers, estimate_markers, payload_markers, true_markers)
+from mocube_sim.world import (
+    load_environment_from_plan, load_layout, load_payload_from_plan, load_payload_goal, World)
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -49,21 +52,31 @@ class ModuleSim(Node):
         watchdog = self.declare_parameter('watchdog', 1.0).value
         publish_period = self.declare_parameter('publish_period', 0.01).value
         true_state_period = self.declare_parameter('true_state_period', 0.05).value
+        # 床・溝・障害物 (mocube_planner の environment の YAML)。空なら layout_file の計画の JSON にあれば使う
+        environment_file = self.declare_parameter('environment_file', '').value
         self._frame_id = self.declare_parameter('world_frame', 'world').value
         self._edge_length = edge_length
 
         if not layout_file:
             raise ValueError('layout_file パラメータで初期配置を指定してください')
         layout = load_layout(layout_file, origin_id)
+        environment = (load_environment(environment_file) if environment_file
+                       else load_environment_from_plan(layout_file))
         self._world = World(
             layout, edge_length, speed_gain, time.time(),
             ir_range=ir_range, contact_tolerance=contact_tolerance,
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
-            timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id)
+            timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id,
+            environment=environment, payload=load_payload_from_plan(layout_file))
+        self._payload_goal = load_payload_goal(layout_file)
+        self._environment_markers = (
+            [] if environment is None else environment_markers(
+                environment, layout.values(), edge_length, self._frame_id))
         self.get_logger().info(
             f'Simulating {len(layout)} modules from {layout_file} '
             f'(speed_gain_mm={speed_gain * 1000.0:g}, ir_range={ir_range:g}, '
-            f'fixed ID {self._world.fixed_id})')
+            f'fixed ID {self._world.fixed_id}'
+            + ('' if environment is None else ', with environment') + ')')
 
         self._servo_subscription = self.create_subscription(
             ServoCommands, 'servo_commands', self._on_servo_commands, 10)
@@ -110,8 +123,29 @@ class ModuleSim(Node):
         markers.markers = (
             true_markers(self._world.positions(), self._world.velocities(),
                          self._edge_length, self._frame_id, stamp, fixed_id=self._world.fixed_id)
-            + estimate_markers(self._estimates, self._edge_length, self._frame_id, stamp))
+            + estimate_markers(self._shifted_estimates(), self._edge_length, self._frame_id, stamp))
+        for marker in self._environment_markers:
+            marker.header.stamp = stamp
+        markers.markers += self._environment_markers
+        if self._world.payload is not None:
+            markers.markers += payload_markers(
+                self._world.payload_position(), self._payload_goal, self._edge_length,
+                self._frame_id, stamp)
         self._marker_publisher.publish(markers)
+
+    def _shifted_estimates(self):
+        """
+        推定 (原点のモジュールが原点の座標) を、原点のモジュールの本当の位置に合わせてずらす.
+
+        環境の中では原点のモジュールも床に対して動くので、そのままでは推定の枠線が本当の位置から離れる。
+        """
+        fixed = self._world.fixed_id
+        if fixed not in self._estimates:
+            return self._estimates
+        true = self._world.positions()[fixed]
+        offset = [t - e for t, e in zip(true, self._estimates[fixed])]
+        return {i: tuple(p + o for p, o in zip(position, offset))
+                for i, position in self._estimates.items()}
 
     def _on_module_states(self, msg):
         self._estimates = {

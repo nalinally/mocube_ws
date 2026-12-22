@@ -8,6 +8,16 @@ ROS に依存しないので単体テストできる。ノードは module_sim.p
 - 止まったときのそろい: 止まっているモジュールが格子点から snap_range (一辺に対する割合) 以内に
   いれば、その格子点に寄せる。実機で面どうしがかみ合ってそろう動きのまね (確かめていない)。
   寄せないと、赤外線で推定は格子点に戻るのに本当の位置は手前のままで、ずれが手ごとにたまる
+- 環境 (environment を渡したとき): 床・溝・障害物 (mocube_planner の Environment、マス単位) の中で動かす。
+  理想モデルの相対的な速度に、全体で同じ速度を足して床に対する速度にする。足す速度は
+  mocube_planner の terrain と同じ決まりで選ぶ: 床・障害物に載っているモジュールが多い組
+  (同じなら台数の多い組) が止まる。その組が止まると床・障害物にめり込むなら次の組を止める。
+  どれでもめり込むなら全員止まる (サーボが空回りする)。載っているモジュールが 1 台もなければ、
+  全体をまとめて落とす (倒れる・片持ちで剥がれる、は扱わない)
+- 物 (payload を渡したとき): 1 マスの箱。mocube_planner の terrain.move_payload と同じ決まりで動かす:
+  向かい合う 2 台に x か y の向きで挟まれていてその 2 台が同じ速さなら一緒に動き、そうでなければ
+  下にあるもの (モジュールか床・障害物) と一緒に動き、どれでもなければ落ちる。
+  モジュールは物にめり込めず、物も床・障害物とモジュールにめり込めない (めり込むなら、止める組を替える)
 - 赤外線: 各モジュールが beacon_period ごとに自分の ID を送る。向かい合う面の中心の
   面内のずれが ir_range (一辺に対する割合) 以内なら、負の側のモジュールの u / r / f 面が受ける
 - 台帳: device_manager と同じく、受けた時刻を受信器ごとに上書きするだけで消さない。
@@ -19,6 +29,7 @@ import json
 
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID, Estimator, parse_grid_positions
 from mocube_estimator.geometry import FACES, POSITIVE_FACE
+from mocube_planner.environment import Environment
 from mocube_sim.firmware import ServoFirmware, WATCHDOG_S
 import numpy as np
 import yaml
@@ -50,6 +61,46 @@ def relabel_origin(layout, origin_id, plan_origin_id=PLAN_ORIGIN_ID):
     else:
         del relabeled[plan_origin_id]
     return relabeled
+
+
+def load_environment_from_plan(path):
+    """計画の JSON に 'environment' があれば Environment を返す. なければ None."""
+    if not str(path).endswith('.json'):
+        return None
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    if isinstance(data, dict) and 'environment' in data:
+        return Environment.from_dict(data['environment'])
+    return None
+
+
+def load_payload_from_plan(path, origin_id=PLAN_ORIGIN_ID):
+    """計画の JSON に 'payload' があれば物の初めの格子座標を返す. なければ None."""
+    if not str(path).endswith('.json'):
+        return None
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    if isinstance(data, dict) and 'payload' in data:
+        return tuple(int(v) for v in data['payload']['position'])
+    return None
+
+
+def load_payload_goal(path):
+    """計画の JSON の物を運ぶ先の格子座標 (なければ None)."""
+    if not str(path).endswith('.json'):
+        return None
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    goal = data.get('payload', {}).get('goal') if isinstance(data, dict) else None
+    return None if goal is None else tuple(int(v) for v in goal)
+
+
+@dataclass
+class SimPayload:
+    """物 (1 マスの箱). 位置は中心 [m]."""
+
+    position: np.ndarray
+    velocity: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
 
 def load_layout(path, origin_id=PLAN_ORIGIN_ID):
@@ -90,7 +141,7 @@ class World:
     def __init__(self, layout, edge_length, speed_gain, start,
                  ir_range=0.1, contact_tolerance=0.1, beacon_period=0.1,
                  heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1,
-                 origin_id=DEFAULT_ORIGIN_ID):
+                 origin_id=DEFAULT_ORIGIN_ID, environment=None, fall_speed=0.5, payload=None):
         """
         パラメータ.
 
@@ -99,7 +150,11 @@ class World:
         speed_gain: 回転指令 1 deg あたりの本当の相対移動速度 [m/s]
         start: 開始時刻 [s] (UNIX time)
         snap_range: 止まったモジュールを格子点に寄せる距離 (一辺に対する割合)。0 なら寄せない
-        origin_id: 床に対して動かないモジュール (state_estimator の origin_id と同じ)
+        origin_id: 床に対して動かないモジュール (state_estimator の origin_id と同じ)。
+            environment を渡したときは、動き出す前の表示の基準にだけ使う
+        environment: mocube_planner の Environment (床・溝・障害物)。None なら今までどおり origin_id を固定
+        fall_speed: 支えが無いときに落ちる速さ [m/s]
+        payload: 物の初めの格子座標 (None なら物は無い)。物があれば environment が無くても無限の床を置く
         """
         self.edge_length = edge_length
         self.ir_range = ir_range
@@ -108,6 +163,13 @@ class World:
         self.heartbeat_period = heartbeat_period
         self.timeout = timeout
         self.time = start
+        if payload is not None and environment is None:
+            environment = Environment()
+        self.environment = environment
+        self.fall_speed = fall_speed
+        self.payload = (None if payload is None
+                        else SimPayload(np.array(payload, dtype=float) * edge_length))
+        self._velocities = {}
 
         # 動きの計算は推定と同じ理想モデル。物理側のモジュールは常に電源が入っている
         self._physics = Estimator(
@@ -161,7 +223,11 @@ class World:
         for module in self.modules.values():
             module.firmware.update(now)
             self._physics.modules[module.id].commands = list(module.firmware.angles)
-        self._physics.step(dt)
+        if self.environment is None:
+            self._velocities = self._physics.velocities()
+            self._physics.step(dt)
+        else:
+            self._step_in_environment(dt)
         self._snap_stopped()
         self.time = now
 
@@ -187,13 +253,172 @@ class World:
         if self.snap_range <= 0.0:
             return
         limit = self.snap_range * self.edge_length
-        for module_id, velocity in self._physics.velocities().items():
+        for module_id, velocity in self._velocities.items():
             if np.any(np.abs(velocity) > 1e-9):
                 continue
             module = self._physics.modules[module_id]
             grid = np.rint(module.position / self.edge_length) * self.edge_length
             if np.all(np.abs(module.position - grid) <= limit):
                 module.position = grid
+        if self.payload is not None and not np.any(np.abs(self.payload.velocity) > 1e-9):
+            grid = np.rint(self.payload.position / self.edge_length) * self.edge_length
+            if np.all(np.abs(self.payload.position - grid) <= limit):
+                self.payload.position = grid
+
+    # ------------------------------------------------------------
+    # 環境
+    # ------------------------------------------------------------
+
+    def _cells(self, position):
+        return position / self.edge_length
+
+    def _supported(self, positions):
+        return {i for i, p in positions.items() if self.environment.supported(self._cells(p))}
+
+    def _support_area(self, position):
+        """モジュールが床・障害物に載っている面積 (底面に対する割合)."""
+        return sum((x1 - x0) * (y1 - y0)
+                   for x0, y0, x1, y1 in self.environment.support_rects(self._cells(position)))
+
+    def _penetrates(self, positions):
+        return any(self.environment.penetrates(self._cells(p)) for p in positions.values())
+
+    def _step_in_environment(self, dt):
+        """相対的な速度に全体の速度を足して床に対して動かし、ぶつかるなら別の組を止める."""
+        positions = self.positions()
+        relative = self._physics.velocities()
+        supported = self._supported(positions)
+        if not supported:
+            self._fall(positions, dt)
+            self._move_payload(self._payload_velocity(self.positions(), self._velocities), dt)
+            return
+        # 同じ速度で動く組に分け、止める順に並べる (載っている面積の合計、台数の多い順。
+        # 同じなら fixed_id の組を先に)。面積で比べるのは、段の角に少し載っただけで止まる組が入れ替わらないため。
+        # 格子点では面積の合計は載っている台数と同じなので、terrain の決まりと一致する
+        area = {i: self._support_area(p) for i, p in positions.items()}
+        groups = {}
+        for module_id, velocity in relative.items():
+            groups.setdefault(tuple(np.round(velocity, 9)), []).append(module_id)
+        order = sorted(
+            groups.values(),
+            key=lambda ids: (-round(sum(area[i] for i in ids), 6), -len(ids),
+                             self.fixed_id not in ids))
+        for ids in order:
+            base = relative[ids[0]]
+            velocities = {i: v - base for i, v in relative.items()}
+            moved = {i: positions[i] + velocities[i] * dt for i in positions}
+            if self._penetrates(moved):
+                continue
+            payload_velocity = self._payload_velocity(positions, velocities)
+            if self._payload_collides(moved, payload_velocity, dt):
+                continue
+            self._apply(moved, velocities)
+            self._move_payload(payload_velocity, dt)
+            return
+        self._velocities = {i: np.zeros(3) for i in positions}
+        self._move_payload(self._payload_velocity(positions, self._velocities), dt)
+
+    # ---- 物 ----
+
+    TOUCH = 0.02  # 接している (挟んでいる・載っている) とみなすすき間 (一辺に対する割合)
+
+    def _payload_velocity(self, positions, velocities):
+        """物の速度. 物が無ければ None. 落ちるなら下向きの fall_speed."""
+        if self.payload is None:
+            return None
+        p = self.payload.position
+        edge = self.edge_length
+        touch = self.TOUCH * edge
+        for axis in (0, 1):
+            others = [k for k in range(3) if k != axis]
+            sides = {1: [], -1: []}
+            for i, q in positions.items():
+                d = q - p
+                if (abs(abs(d[axis]) - edge) <= touch
+                        and all(abs(d[k]) < edge * 0.5 for k in others)):
+                    sides[1 if d[axis] > 0 else -1].append(i)
+            for a in sides[1]:
+                for b in sides[-1]:
+                    if np.allclose(velocities[a], velocities[b], atol=1e-9):
+                        return velocities[a].copy()
+        best, overlap = None, 0.0
+        for i, q in positions.items():
+            d = q - p
+            if abs(d[2] + edge) <= touch and abs(d[0]) < edge and abs(d[1]) < edge:
+                area = (edge - abs(d[0])) * (edge - abs(d[1]))
+                if area > overlap:
+                    best, overlap = i, area
+        if best is not None:
+            return velocities[best].copy()
+        if self.environment.supported(p / edge):
+            return np.zeros(3)
+        return np.array([0.0, 0.0, -self.fall_speed])
+
+    def _payload_collides(self, moved, velocity, dt):
+        """物を velocity で動かすと、床・障害物かモジュールにめり込むか."""
+        if self.payload is None:
+            return False
+        p = self.payload.position + velocity * dt
+        if velocity[2] < 0 and not np.any(velocity[:2]) and velocity[2] == -self.fall_speed:
+            return False  # 落ちるときは _move_payload が止まる位置まで落とす
+        if self.environment.penetrates(p / self.edge_length):
+            return True
+        limit = self.edge_length * (1.0 - 1e-6)
+        return any(np.all(np.abs(q - p) < limit) for q in moved.values())
+
+    def _move_payload(self, velocity, dt):
+        if self.payload is None or velocity is None:
+            return
+        if velocity[2] == -self.fall_speed and not np.any(velocity[:2]):
+            # めり込まない一番深い位置まで落とす
+            low, high = 0.0, self.fall_speed * dt
+            for _ in range(30):
+                middle = (low + high) / 2.0
+                trial = self.payload.position - np.array([0.0, 0.0, middle])
+                if self._payload_blocked(trial):
+                    high = middle
+                else:
+                    low = middle
+            if not self._payload_blocked(self.payload.position - np.array([0.0, 0.0, high])):
+                low = high
+            self.payload.position = self.payload.position - np.array([0.0, 0.0, low])
+            self.payload.velocity = np.array([0.0, 0.0, -low / dt])
+            return
+        self.payload.position = self.payload.position + velocity * dt
+        self.payload.velocity = velocity
+
+    def _payload_blocked(self, p):
+        if self.environment.penetrates(p / self.edge_length):
+            return True
+        limit = self.edge_length * (1.0 - 1e-6)
+        return any(np.all(np.abs(q - p) < limit) for q in self.positions().values())
+
+    def payload_position(self):
+        """物の中心 [m] (物が無ければ None)."""
+        return None if self.payload is None else self.payload.position.copy()
+
+    def _fall(self, positions, dt):
+        """全体をまとめて、どれかが床・障害物に載るまで落とす."""
+        drop = self.fall_speed * dt
+        low, high = 0.0, drop
+        if not self._penetrates({i: p - np.array([0.0, 0.0, high]) for i, p in positions.items()}):
+            low = high
+        else:
+            for _ in range(30):  # めり込まない一番深い位置を二分法で探す
+                middle = (low + high) / 2.0
+                trial = {i: p - np.array([0.0, 0.0, middle]) for i, p in positions.items()}
+                if self._penetrates(trial):
+                    high = middle
+                else:
+                    low = middle
+        velocity = np.array([0.0, 0.0, -low / dt])
+        self._apply({i: p - np.array([0.0, 0.0, low]) for i, p in positions.items()},
+                    {i: velocity.copy() for i in positions})
+
+    def _apply(self, positions, velocities):
+        for module_id, position in positions.items():
+            self._physics.modules[module_id].position = position
+        self._velocities = velocities
 
     @staticmethod
     def _next(scheduled, period, now):
@@ -225,8 +450,10 @@ class World:
         return {i: m.position.copy() for i, m in self._physics.modules.items()}
 
     def velocities(self):
-        """{ID: 本当の速度 [m/s]}."""
-        return self._physics.velocities()
+        """{ID: 本当の速度 [m/s]} (最後に進めたときのもの)."""
+        if not self._velocities:
+            return self._physics.velocities()
+        return {i: v.copy() for i, v in self._velocities.items()}
 
     def grid_positions(self):
         """{ID: 最も近い格子点}."""
