@@ -27,7 +27,7 @@ device_manager が動いている状態で、ROS の環境を読み込んでか�
 --stall-current 以上のまま --stall-time 秒続いたら、引っかかったとみなしてすぐ止め、残りのステップはやらない
 (押し続けてギアの歯を欠かないため)。電流制限 7 のとき、ふつうに動いている間は 5〜6 で、7 に触れても
 1 サンプル (約 0.1 秒) だけだった。各動作のログに最大の |電流| を出すので、それを見てしきい値を決める。
---stall-current 0 で検出しない。
+--stall-current 0 で検出しない (いまは既定で検出しない。使うなら --stall-current 7 など)。
 """
 
 import argparse
@@ -266,9 +266,9 @@ def run_step(node, module_id, servo, args):
 
 
 def add_stall_arguments(parser):
-    parser.add_argument('--stall-current', type=float, default=7.0,
+    parser.add_argument('--stall-current', type=float, default=0.0,
                         help='引っかかりとみなす |電流| (servo_currents_signed、1 ≒ 0.1 A)。'
-                             '0 で検出しない (既定: 7)')
+                             '0 で検出しない (既定: 0 = いったん検出しない。前は 7)')
     parser.add_argument('--stall-time', type=float, default=0.3,
                         help='その電流が何秒続いたら引っかかりとみなすか [s] (既定: 0.3)')
 
