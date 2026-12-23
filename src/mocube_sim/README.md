@@ -115,7 +115,7 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
 | `speed_gain_mm` | 2.5705 | `state_estimator` の速度係数 [mm/s/deg] |
 | `rviz` | true | RViz を起動するか |
-| `current_limit` | 6 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、6 ≒ 0.6 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
+| `current_limit` | 10 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、10 ≒ 1.0 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
 | `plotjuggler` | false | PlotJuggler を起動するか |
 | `record` | false | rosbag に記録するか |
 | `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この直下に `<年月日_時分秒>.mcap` を置く |

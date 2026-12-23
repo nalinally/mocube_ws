@@ -198,7 +198,7 @@ def generate_launch_description():
             'origin_id', default_value=str(DEFAULT_ORIGIN_ID),
             description='原点に置いて固定するモジュールの ID (state_estimator などの origin_id)'),
         DeclareLaunchArgument(
-            'current_limit', default_value='7',
+            'current_limit', default_value='10',
             description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
         DeclareLaunchArgument(
             'plotjuggler', default_value='false', description='PlotJuggler を起動するか'),
