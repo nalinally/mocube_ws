@@ -25,7 +25,8 @@ from mocube_planner.environment import load_environment
 from mocube_sim.markers import (
     environment_markers, estimate_markers, payload_markers, true_markers)
 from mocube_sim.world import (
-    load_environment_from_plan, load_layout, load_payload_from_plan, load_payload_goal, World)
+    load_environment_from_plan, load_layout, load_objects_from_plan, load_payload_from_plan,
+    load_payload_goal, World)
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -67,7 +68,8 @@ class ModuleSim(Node):
             ir_range=ir_range, contact_tolerance=contact_tolerance,
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
             timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id,
-            environment=environment, payload=load_payload_from_plan(layout_file))
+            environment=environment, payload=load_payload_from_plan(layout_file),
+            objects=[o['position'] for o in load_objects_from_plan(layout_file)])
         self._payload_goal = load_payload_goal(layout_file)
         self._environment_markers = (
             [] if environment is None else environment_markers(

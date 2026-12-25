@@ -18,6 +18,9 @@ ROS に依存しないので単体テストできる。ノードは module_sim.p
   向かい合う 2 台に x か y の向きで挟まれていてその 2 台が同じ速さなら一緒に動き、そうでなければ
   下にあるもの (モジュールか床・障害物) と一緒に動き、どれでもなければ落ちる。
   モジュールは物にめり込めず、物も床・障害物とモジュールにめり込めない (めり込むなら、止める組を替える)
+- 複数の物 (objects を渡したとき): 決まりは mocube_planner の terrain.move_objects と同じ。payload の決まりに加えて、
+  止まっている物に水平に動くモジュールが当たると、物は押されて一緒に動く (挟まれて浮いている物は押せない)。
+  物の上にも載る
 - 赤外線: 各モジュールが beacon_period ごとに自分の ID を送る。向かい合う面の中心の
   面内のずれが ir_range (一辺に対する割合) 以内なら、負の側のモジュールの u / r / f 面が受ける
 - 台帳: device_manager と同じく、受けた時刻を受信器ごとに上書きするだけで消さない。
@@ -101,6 +104,17 @@ class SimPayload:
 
     position: np.ndarray
     velocity: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    pushable: bool = False
+    hanging: bool = False  # 挟まれているだけで、下に支えが無い (押せない)
+
+
+def load_objects_from_plan(path):
+    """計画の JSON の 'objects' (名前・初めの格子座標・運ぶ先) を返す. なければ空."""
+    if not str(path).endswith('.json'):
+        return []
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    return data.get('objects', []) if isinstance(data, dict) else []
 
 
 def load_layout(path, origin_id=PLAN_ORIGIN_ID):
@@ -141,7 +155,8 @@ class World:
     def __init__(self, layout, edge_length, speed_gain, start,
                  ir_range=0.1, contact_tolerance=0.1, beacon_period=0.1,
                  heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1,
-                 origin_id=DEFAULT_ORIGIN_ID, environment=None, fall_speed=0.5, payload=None):
+                 origin_id=DEFAULT_ORIGIN_ID, environment=None, fall_speed=0.5, payload=None,
+                 objects=()):
         """
         パラメータ.
 
@@ -155,6 +170,7 @@ class World:
         environment: mocube_planner の Environment (床・溝・障害物)。None なら今までどおり origin_id を固定
         fall_speed: 支えが無いときに落ちる速さ [m/s]
         payload: 物の初めの格子座標 (None なら物は無い)。物があれば environment が無くても無限の床を置く
+        objects: 複数の物の初めの格子座標の並び (押して動かせる)。payload とは一緒に使わない
         """
         self.edge_length = edge_length
         self.ir_range = ir_range
@@ -163,12 +179,16 @@ class World:
         self.heartbeat_period = heartbeat_period
         self.timeout = timeout
         self.time = start
-        if payload is not None and environment is None:
+        if payload is not None and objects:
+            raise ValueError('payload and objects cannot be used together')
+        if (payload is not None or objects) and environment is None:
             environment = Environment()
         self.environment = environment
         self.fall_speed = fall_speed
         self.payload = (None if payload is None
                         else SimPayload(np.array(payload, dtype=float) * edge_length))
+        self.objects = [SimPayload(np.array(o, dtype=float) * edge_length, pushable=True)
+                        for o in objects]
         self._velocities = {}
 
         # 動きの計算は推定と同じ理想モデル。物理側のモジュールは常に電源が入っている
@@ -260,10 +280,12 @@ class World:
             grid = np.rint(module.position / self.edge_length) * self.edge_length
             if np.all(np.abs(module.position - grid) <= limit):
                 module.position = grid
-        if self.payload is not None and not np.any(np.abs(self.payload.velocity) > 1e-9):
-            grid = np.rint(self.payload.position / self.edge_length) * self.edge_length
-            if np.all(np.abs(self.payload.position - grid) <= limit):
-                self.payload.position = grid
+        for item in self._items():
+            if np.any(np.abs(item.velocity) > 1e-9):
+                continue
+            grid = np.rint(item.position / self.edge_length) * self.edge_length
+            if np.all(np.abs(item.position - grid) <= limit):
+                item.position = grid
 
     # ------------------------------------------------------------
     # 環境
@@ -290,7 +312,7 @@ class World:
         supported = self._supported(positions)
         if not supported:
             self._fall(positions, dt)
-            self._move_payload(self._payload_velocity(self.positions(), self._velocities), dt)
+            self._move_items(self._item_velocities(self.positions(), self._velocities), dt)
             return
         # 同じ速度で動く組に分け、止める順に並べる (載っている面積の合計、台数の多い順。
         # 同じなら fixed_id の組を先に)。面積で比べるのは、段の角に少し載っただけで止まる組が入れ替わらないため。
@@ -309,26 +331,57 @@ class World:
             moved = {i: positions[i] + velocities[i] * dt for i in positions}
             if self._penetrates(moved):
                 continue
-            payload_velocity = self._payload_velocity(positions, velocities)
-            if self._payload_collides(moved, payload_velocity, dt):
+            item_velocities = self._item_velocities(positions, velocities)
+            if self._items_collide(moved, item_velocities, dt):
                 continue
             self._apply(moved, velocities)
-            self._move_payload(payload_velocity, dt)
+            self._move_items(item_velocities, dt)
             return
         self._velocities = {i: np.zeros(3) for i in positions}
-        self._move_payload(self._payload_velocity(positions, self._velocities), dt)
+        self._move_items(self._item_velocities(positions, self._velocities), dt)
 
     # ---- 物 ----
 
     TOUCH = 0.02  # 接している (挟んでいる・載っている) とみなすすき間 (一辺に対する割合)
 
-    def _payload_velocity(self, positions, velocities):
-        """物の速度. 物が無ければ None. 落ちるなら下向きの fall_speed."""
-        if self.payload is None:
-            return None
-        p = self.payload.position
+    def _items(self):
+        """動かす物の並び (payload があれば payload だけ、なければ objects)."""
+        return self.objects if self.payload is None else [self.payload]
+
+    def _item_velocities(self, positions, velocities):
+        """物の速度の並び. 落ちる物は下向きの fall_speed."""
+        items = self._items()
+        found = [None] * len(items)
+        for k in sorted(range(len(items)), key=lambda k: items[k].position[2]):
+            found[k] = self._carried_velocity(items, k, found, positions, velocities)
+        for k, item in enumerate(items):
+            if item.pushable and not item.hanging and not np.any(np.abs(found[k]) > 1e-9):
+                found[k] = self._pushed_velocity(item, positions, velocities)
+        return found
+
+    def _pushed_velocity(self, item, positions, velocities):
+        """止まっている物を、水平に動くモジュールが押す速度. 押されなければ 0."""
+        edge = self.edge_length
+        for i, q in positions.items():
+            v = velocities[i]
+            if abs(v[2]) > 1e-9 or not np.any(np.abs(v) > 1e-9):
+                continue
+            axis = int(np.argmax(np.abs(v)))
+            d = item.position - q
+            gap = d[axis] * np.sign(v[axis]) - edge
+            others = [k for k in range(3) if k != axis]
+            if (-self.TOUCH * edge <= gap <= 1e-6 * edge
+                    and all(abs(d[k]) < edge * 0.5 for k in others)):
+                return v.copy()
+        return np.zeros(3)
+
+    def _carried_velocity(self, items, index, found, positions, velocities):
+        """挟まれている・載っている物の速度. どちらでもなければ落ちる速度."""
+        p = items[index].position
+        items[index].hanging = False
         edge = self.edge_length
         touch = self.TOUCH * edge
+        held = False  # 止まっている 2 台に挟まれている (下に支えが無くても落ちない)
         for axis in (0, 1):
             others = [k for k in range(3) if k != axis]
             sides = {1: [], -1: []}
@@ -340,58 +393,78 @@ class World:
             for a in sides[1]:
                 for b in sides[-1]:
                     if np.allclose(velocities[a], velocities[b], atol=1e-9):
-                        return velocities[a].copy()
+                        if (not items[index].pushable
+                                or np.any(np.abs(velocities[a]) > 1e-9)):
+                            return velocities[a].copy()
+                        held = True
         best, overlap = None, 0.0
         for i, q in positions.items():
             d = q - p
             if abs(d[2] + edge) <= touch and abs(d[0]) < edge and abs(d[1]) < edge:
                 area = (edge - abs(d[0])) * (edge - abs(d[1]))
                 if area > overlap:
-                    best, overlap = i, area
+                    best, overlap = velocities[i], area
         if best is not None:
-            return velocities[best].copy()
+            return best.copy()
         if self.environment.supported(p / edge):
             return np.zeros(3)
-        return np.array([0.0, 0.0, -self.fall_speed])
+        for k, other in enumerate(items):
+            d = other.position - p
+            if (k != index and found[k] is not None and abs(d[2] + edge) <= touch
+                    and abs(d[0]) < edge * 0.5 and abs(d[1]) < edge * 0.5):
+                return found[k].copy()
+        items[index].hanging = held
+        return np.array([0.0, 0.0, 0.0 if held else -self.fall_speed])
 
-    def _payload_collides(self, moved, velocity, dt):
-        """物を velocity で動かすと、床・障害物かモジュールにめり込むか."""
-        if self.payload is None:
-            return False
-        p = self.payload.position + velocity * dt
-        if velocity[2] < 0 and not np.any(velocity[:2]) and velocity[2] == -self.fall_speed:
-            return False  # 落ちるときは _move_payload が止まる位置まで落とす
-        if self.environment.penetrates(p / self.edge_length):
-            return True
+    def _falling(self, velocity):
+        return velocity[2] == -self.fall_speed and not np.any(velocity[:2])
+
+    def _items_collide(self, moved, velocities, dt):
+        """物を velocities で動かすと、床・障害物かモジュールかほかの物にめり込むか."""
         limit = self.edge_length * (1.0 - 1e-6)
-        return any(np.all(np.abs(q - p) < limit) for q in moved.values())
+        ends = [None if self._falling(v) else item.position + v * dt
+                for item, v in zip(self._items(), velocities)]
+        for k, p in enumerate(ends):
+            if p is None:
+                continue  # 落ちるときは _move_items が止まる位置まで落とす
+            if self.environment.penetrates(p / self.edge_length):
+                return True
+            if any(np.all(np.abs(q - p) < limit) for q in moved.values()):
+                return True
+            if any(q is not None and np.all(np.abs(q - p) < limit) for q in ends[:k]):
+                return True
+        return False
 
-    def _move_payload(self, velocity, dt):
-        if self.payload is None or velocity is None:
-            return
-        if velocity[2] == -self.fall_speed and not np.any(velocity[:2]):
+    def _move_items(self, velocities, dt):
+        for item, velocity in zip(self._items(), velocities):
+            if not self._falling(velocity):
+                item.position = item.position + velocity * dt
+                item.velocity = velocity
+                continue
             # めり込まない一番深い位置まで落とす
             low, high = 0.0, self.fall_speed * dt
-            for _ in range(30):
-                middle = (low + high) / 2.0
-                trial = self.payload.position - np.array([0.0, 0.0, middle])
-                if self._payload_blocked(trial):
-                    high = middle
-                else:
-                    low = middle
-            if not self._payload_blocked(self.payload.position - np.array([0.0, 0.0, high])):
+            if not self._item_blocked(item, item.position - np.array([0.0, 0.0, high])):
                 low = high
-            self.payload.position = self.payload.position - np.array([0.0, 0.0, low])
-            self.payload.velocity = np.array([0.0, 0.0, -low / dt])
-            return
-        self.payload.position = self.payload.position + velocity * dt
-        self.payload.velocity = velocity
+            else:
+                for _ in range(30):
+                    middle = (low + high) / 2.0
+                    if self._item_blocked(item, item.position - np.array([0.0, 0.0, middle])):
+                        high = middle
+                    else:
+                        low = middle
+            item.position = item.position - np.array([0.0, 0.0, low])
+            item.velocity = np.array([0.0, 0.0, -low / dt])
 
-    def _payload_blocked(self, p):
+    def _item_blocked(self, item, p):
         if self.environment.penetrates(p / self.edge_length):
             return True
         limit = self.edge_length * (1.0 - 1e-6)
-        return any(np.all(np.abs(q - p) < limit) for q in self.positions().values())
+        others = [o.position for o in self._items() if o is not item]
+        return any(np.all(np.abs(q - p) < limit) for q in [*self.positions().values(), *others])
+
+    def object_positions(self):
+        """物 (objects) の中心 [m] の並び."""
+        return [o.position.copy() for o in self.objects]
 
     def payload_position(self):
         """物の中心 [m] (物が無ければ None)."""

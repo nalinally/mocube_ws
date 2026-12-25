@@ -169,3 +169,40 @@ def test_load_layout(tmp_path):
     layout = tmp_path / 'layout.yaml'
     layout.write_text('0: [0, 0, 0]\n3: [0, 0, 1]\n')
     assert load_layout(str(layout)) == {0: (0, 0, 0), 3: (0, 0, 1)}
+
+
+def push_world(objects, **kwargs):
+    # 下の段 1, 2, 3 の上を 4 が +x に滑り、下の段の上の物を押す
+    layout = {1: (0, 0, 0), 2: (1, 0, 0), 3: (2, 0, 0), 4: (0, 0, 1)}
+    world = make_world(layout, objects=objects, **kwargs)
+    for module in (1, 2, 3):
+        world.send(module, b'KRS,setPos,0,0')
+    world.send(4, b'KRS,setPos,3,10')  # 4 の d 面。1 が 4 に対して -x に動く = 4 が +x に動く
+    return world
+
+
+def test_sliding_module_pushes_object():
+    world = push_world([(1, 0, 1)])
+    run(world, 2.0)
+    assert world.positions()[4][0] == pytest.approx(0.02, abs=1e-6)
+    assert world.object_positions()[0] == pytest.approx((EDGE + 0.02, 0.0, EDGE), abs=1e-6)
+
+
+def test_object_in_front_of_object_blocks_push():
+    world = push_world([(1, 0, 1), (2, 0, 1)])
+    before = world.positions()[4] - world.positions()[1]
+    run(world, 2.0)
+    assert np.allclose(world.positions()[4] - world.positions()[1], before, atol=1e-6)
+
+
+def test_unsupported_object_falls_to_floor():
+    world = make_world({1: (0, 0, 0)}, objects=[(3, 0, 2)])
+    run(world, 2.0)
+    assert world.object_positions()[0][2] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_pinched_object_does_not_fall_when_stopped():
+    layout = {1: (0, 0, 0), 2: (0, 0, 1), 3: (2, 0, 0), 4: (2, 0, 1)}
+    world = make_world(layout, objects=[(1, 0, 1)])
+    run(world, 2.0)
+    assert world.object_positions()[0][2] == pytest.approx(EDGE)

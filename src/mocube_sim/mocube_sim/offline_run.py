@@ -17,7 +17,9 @@ from mocube_estimator.estimator import DEFAULT_ORIGIN_ID, Estimator
 from mocube_executor.move_runner import Move, MoveRunner, Observation, Status
 from mocube_msgs.msg import ServoCommand
 from mocube_planner.executor import assign_ids, before_step, load_plan
-from mocube_sim.world import load_environment_from_plan, load_layout, load_payload_from_plan, World
+from mocube_sim.world import (
+    load_environment_from_plan, load_layout, load_objects_from_plan, load_payload_from_plan,
+    World)
 import numpy as np
 
 KEEPALIVE_S = 0.2  # move_server の keepalive_period
@@ -48,7 +50,8 @@ class OfflineRun:
         self.world = World(
             layout, self.edge, sim_gain, self.time, ir_range=ir_range, snap_range=snap_range,
             origin_id=origin_id, environment=load_environment_from_plan(plan_file),
-            payload=load_payload_from_plan(plan_file, origin_id))
+            payload=load_payload_from_plan(plan_file, origin_id),
+            objects=[o['position'] for o in load_objects_from_plan(plan_file)])
         self.estimator = Estimator(self.edge, gain, origin_id=origin_id)
         self._processed = {}
 
@@ -125,6 +128,16 @@ class OfflineRun:
             for p in positions.values())
         return cells == expected, error, cells, expected
 
+    def misplaced_objects(self):
+        """計画の最後の位置に無い物の [(名前, 本当の格子点, 計画の格子点), ...]."""
+        found = []
+        for thing, p, cell in zip(self.raw.get('objects', []), self.world.object_positions(),
+                                  self.raw['steps'][-1].get('objects', [])):
+            real = tuple(int(v) for v in np.rint(p / self.edge))
+            if real != tuple(cell) or np.linalg.norm(p - np.array(cell) * self.edge) > 0.01:
+                found.append((thing['name'], real, tuple(cell)))
+        return found
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -146,6 +159,9 @@ def main():
         goal = run.raw.get('payload', {}).get('goal')
         if goal is not None:
             extra += f' (目標 {tuple(goal)})'
+    misplaced = run.misplaced_objects()
+    if run.world.objects:
+        extra += f', 物 {len(run.world.objects)} 個 {"一致" if not misplaced else f"不一致 {misplaced}"}'
     if ok:
         # 手の列の最初の指令から最後の手が終わるまで (シミュレータの時刻)
         extra += f', 所要時間 {run.end_time - run.start_time:.1f} s'
@@ -153,7 +169,7 @@ def main():
           f'格子点からのずれ 最大 {error * 1000:.1f} mm{extra}')
     if not match:
         print(f'  本当の位置 {cells}\n  計画       {expected}')
-    sys.exit(0 if ok and match else 1)
+    sys.exit(0 if ok and match and not misplaced else 1)
 
 
 if __name__ == '__main__':
