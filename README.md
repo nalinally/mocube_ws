@@ -49,7 +49,8 @@ mocube_ws/
 │   └── tilt_test.py             # 奥の F 面で手前を上げ下げし、止めている間の傾きを IMU で測る (ID は起動後に聞く)
 ├── config/
 │   ├── fastdds_wsl_mirrored.xml # Fast DDS の設定 (上の「WSL2 (mirrored) での DDS の設定」を参照)
-│   └── module_ids.json          # モジュールの MAC -> ID の対応表 (device_manager が読み書きする。git で管理)
+│   ├── module_ids.json          # モジュールの MAC -> ID の対応表 (device_manager が読み書きする。git で管理)
+│   └── imu_calibration.json     # IMU の取り付けの傾き (calibrate_imu を呼ぶと state_estimator が書く)
 └── src/                         # ROS 2 パッケージ (mocube_sim 以外は git submodule)
     ├── mocube_bridge/           # device_manager ノード (Python)
     ├── mocube_estimator/        # state_estimator ノード (位置推定, Python)
