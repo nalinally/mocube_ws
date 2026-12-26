@@ -6,12 +6,11 @@
   4 2 : 奥 ID4・手前 ID2 で測る    r : 直前と同じ組み合わせをもう一度    q : 終わる
 
 ID を入れたあとの流れ (それぞれ、Enter の前にしておくことを表示する):
-  Enter -> b 面 (奥側) を下に傾けた姿勢で IMU を較正 (calibrate_imu の mode 2)
-  Enter -> 水平に置いた姿勢で IMU を較正 (mode 0) -> そのまま動かし始める
-  この 2 つの較正は、前に済ませたモジュールでも、r でくり返すときも、試行ごとに必ず行う。
+  Enter -> d 面を下にして水平に置いた姿勢で IMU を較正 (calibrate_imu の mode 0)
+  Enter -> l 面 (r 面の反対側) を下にして置いた姿勢で較正 (mode 3。mode 0 が済んでいないとできないので、この順)
+  Enter -> 試験の位置に付けた姿勢で水平を取り直す (mode 0) -> そのまま動かし始める
+  この 3 つの較正は、前に済ませたモジュールでも、r でくり返すときも、試行ごとに必ず行う。
   較正に失敗したら理由を出して、同じところをもう一度聞く。q でその試行をやめる。
-  一度も較正していないモジュールがあるときだけ、その前に水平での較正が 1 回増える
-  (mode 2 は水平の較正が済んでいないとできないため)。
 
 1 往復の動き (揃った位置から始める):
   上げる (--up-time) -> 止めて測る [上げ] -> さらに上げる (--extra-time)
@@ -77,7 +76,7 @@ def tilt_degrees(up):
 
 
 def front_is_set(rotation):
-    """較正の回転に、BACK_DOWN (か FRONT_DOWN) で決めた鉛直まわりの向きが入っているか."""
+    """較正の回転に、LEFT_DOWN などで決めた鉛直まわりの向きが入っているか."""
     yaw = math.atan2(rotation[1][0] - rotation[0][1], rotation[0][0] + rotation[1][1])
     return abs(math.degrees(yaw)) > YAW_UNSET_DEG
 
@@ -204,20 +203,17 @@ def calibrate_pair(node, back, front, args):
     """動かす前の較正. 最後の Enter のあとは、そのまま動かし始める."""
     ids = [back, front]
     names = f'奥 ID{back} と手前 ID{front}'
-    still = 'そのまま 2 秒以上、動かさずに待つ (手で持つと揺れて失敗しやすいので、何かに立てかける)'
-    known = load_calibrations(str(args.calibration))
-    first = [i for i in ids if node.macs.get(i) not in known]
-    if first:
-        calibrate_step(
-            node, f'準備: 水平での較正 (ID{first} は一度も較正していないため)',
-            [f'{names} を水平な所に置く', 'そのまま 2 秒以上、動かさずに待つ'],
-            CalibrateImu.Request.LEVEL, ids)
+    still = 'そのまま 2 秒以上、動かさずに待つ (手で持たない)'
     calibrate_step(
-        node, '1/2: b 面を下に傾けて較正',
-        [f'{names} を、b 面 (奥側) が下がるように 10〜80 度 (30 度くらい) 傾ける', still],
-        CalibrateImu.Request.BACK_DOWN, ids)
+        node, '1/3: d 面を下にして較正 (水平)',
+        [f'{names} を、d 面を下にして水平な所に置く', still],
+        CalibrateImu.Request.LEVEL, ids)
     calibrate_step(
-        node, '2/2: 水平で較正 → ※ この Enter のあと、すぐに動き始めます',
+        node, '2/3: l 面を下にして較正',
+        [f'{names} を、l 面 (r 面の反対側) を下にして置く', still],
+        CalibrateImu.Request.LEFT_DOWN, ids)
+    calibrate_step(
+        node, '3/3: 試験の位置で水平を取り直す → ※ この Enter のあと、すぐに動き始めます',
         [f'奥 ID{back} を水平に固定し、その f 面に手前 ID{front} を揃った位置で付ける',
          f'手前 ID{front} の上に 1/2 マス以上の空きを作り、下に緩衝材を置く',
          'カメラの録画を始め、画面の ID を映して、軽く 1 回叩く (IMU と時刻を合わせるため)',

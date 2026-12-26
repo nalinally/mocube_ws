@@ -112,15 +112,15 @@ tmux new-window -t "$SESSION" -n memo -c "$WS"
 
 # ---- calib ----
 CALIB_LEVEL=$(tmux new-window -t "$SESSION" -n calib -c "$WS" -P -F '#{pane_id}')
-CALIB_BACK=$(tmux split-window -t "$CALIB_LEVEL" -v -c "$WS" -P -F '#{pane_id}')
+CALIB_LEFT=$(tmux split-window -t "$CALIB_LEVEL" -v -c "$WS" -P -F '#{pane_id}')
 tmux send-keys -t "$CALIB_LEVEL" "source install/setup.bash && clear" Enter
-tmux send-keys -t "$CALIB_BACK" "source install/setup.bash && clear" Enter
-tmux send-keys -t "$CALIB_LEVEL" "# 1. 水平に置いて、動かさずに 2 秒以上待ってから Enter" Enter
+tmux send-keys -t "$CALIB_LEFT" "source install/setup.bash && clear" Enter
+tmux send-keys -t "$CALIB_LEVEL" "# 1. d 面を下にして水平に置いて、動かさずに 2 秒以上待ってから Enter" Enter
 tmux send-keys -t "$CALIB_LEVEL" \
     'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 0}"'
-tmux send-keys -t "$CALIB_BACK" "# 2. b 面を下に 10〜80 度傾けて、2 秒以上待ってから Enter (ids は傾けたモジュール)" Enter
-tmux send-keys -t "$CALIB_BACK" \
-    'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 2, ids: [4]}"'
+tmux send-keys -t "$CALIB_LEFT" "# 2. l 面を下にして置いて、2 秒以上待ってから Enter (ids は l 面を下にしたモジュール)" Enter
+tmux send-keys -t "$CALIB_LEFT" \
+    'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 3, ids: [4]}"'
 
 tmux select-window -t "$SESSION:claude"
 if [ -n "${TMUX:-}" ]; then
