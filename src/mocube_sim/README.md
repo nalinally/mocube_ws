@@ -82,6 +82,15 @@ RViz の表示 (`rviz/mocube_sim.rviz`):
 実機には本当の位置が無いので、推定 (`/module_states`) を立方体で描きます。
 描くのは `estimate_viz` ノードで、`/estimate/markers` に出します。
 
+立方体は、IMU の傾きで傾けて描くことも、傾けずに描く (既定) こともできます。起動時は `tilt:=true`、動いている間は次で切り替えます。
+傾くのは `calibrate_imu` で初期化したモジュールだけです ([mocube_estimator の README](../mocube_estimator/README.md))。
+
+```bash
+ros2 param set /estimate_viz tilt true    # 傾ける
+ros2 param set /estimate_viz tilt false   # 傾けない
+```
+
+
 ```bash
 ros2 launch mocube_sim real.launch.py record:=true
 ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json   # 計画も実行する (実機が動く)
@@ -115,6 +124,7 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
 | `speed_gain_mm` | 2.5705 | `state_estimator` の速度係数 [mm/s/deg] |
 | `rviz` | true | RViz を起動するか |
+| `tilt` | false | RViz の立方体を IMU の傾きで傾けるか |
 | `current_limit` | 10 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、10 ≒ 1.0 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |
 | `plotjuggler` | false | PlotJuggler を起動するか |
 | `record` | false | rosbag に記録するか |

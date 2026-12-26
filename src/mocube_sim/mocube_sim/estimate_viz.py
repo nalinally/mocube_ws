@@ -8,6 +8,9 @@ estimate_viz ノード: 実機で、位置推定の結果を RViz 用のマー�
         /modules (Modules)。online でないモジュールを赤で描く。
           online だがまだ localized でない (原点のモジュールから赤外線でたどれていない) モジュールは、
           構造から離れた待機列に半透明の黄で描く (電源を入れたことが見えるように)
+        /tf (TFMessage)。state_estimator が出す world -> mocube_<id> の回転 (IMU の傾き)
+  パラメータ tilt: true なら立方体を IMU の傾きで傾けて描き、false (既定) なら傾けない。
+        動いている間も ros2 param set /estimate_viz tilt true / false で切り替えられる
   出力: /estimate/markers (MarkerArray)
 """
 
@@ -17,6 +20,7 @@ from mocube_sim.markers import true_markers
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from tf2_msgs.msg import TFMessage
 from visualization_msgs.msg import Marker, MarkerArray
 
 
@@ -48,6 +52,17 @@ def parking_positions(module_ids, positions, edge_length):
         for k, module_id in enumerate(sorted(module_ids))}
 
 
+def tf_orientations(transforms, world_frame, frame_prefix):
+    """TF のうち world_frame -> <frame_prefix><ID> の回転を {ID: Quaternion} で返す."""
+    orientations = {}
+    for transform in transforms:
+        suffix = transform.child_frame_id.removeprefix(frame_prefix)
+        if (transform.header.frame_id == world_frame
+                and suffix != transform.child_frame_id and suffix.isdecimal()):
+            orientations[int(suffix)] = transform.transform.rotation
+    return orientations
+
+
 class EstimateViz(Node):
 
     def __init__(self):
@@ -58,6 +73,11 @@ class EstimateViz(Node):
         # 濃い灰色で描く原点のモジュール (state_estimator の origin_id と揃える)
         self._origin_id = self.declare_parameter('origin_id', DEFAULT_ORIGIN_ID).value
 
+        # state_estimator の frame_prefix と揃える
+        self._frame_prefix = self.declare_parameter('frame_prefix', 'mocube_').value
+        self.declare_parameter('tilt', False)  # 描くたびに読むので、動かしたまま変えられる
+
+        self._orientations = {}  # ID -> TF の回転
         self._offline = set()
         self._online = set()
         self._shown = set()      # 前回描いた ID (消えたものを DELETE するため)
@@ -69,10 +89,15 @@ class EstimateViz(Node):
             Modules, 'modules', self._on_modules, 10)
         self._states_subscription = self.create_subscription(
             ModuleStates, 'module_states', self._on_module_states, 10)
+        self._tf_subscription = self.create_subscription(TFMessage, 'tf', self._on_tf, 10)
 
     def _on_modules(self, msg):
         self._offline = {m.id for m in msg.modules if not m.online}
         self._online = {m.id for m in msg.modules if m.online}
+
+    def _on_tf(self, msg):
+        self._orientations.update(
+            tf_orientations(msg.transforms, self._frame_id, self._frame_prefix))
 
     def _on_module_states(self, msg):
         positions = {
@@ -91,7 +116,8 @@ class EstimateViz(Node):
         markers = MarkerArray()
         markers.markers = true_markers(
             shown, velocities, self._edge_length, self._frame_id, stamp,
-            offline=self._offline, ns='estimate', unplaced=set(parked), fixed_id=self._origin_id)
+            offline=self._offline, ns='estimate', unplaced=set(parked), fixed_id=self._origin_id,
+            orientations=self._orientations if self.get_parameter('tilt').value else None)
         # 描かなくなったモジュールは消す
         for module_id in self._shown - set(shown):
             for ns in ('estimate', 'id'):

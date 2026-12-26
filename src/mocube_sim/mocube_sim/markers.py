@@ -41,12 +41,13 @@ def _cube_edges(half):
 
 
 def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=(), ns='true',
-                 unplaced=(), fixed_id=DEFAULT_ORIGIN_ID):
+                 unplaced=(), fixed_id=DEFAULT_ORIGIN_ID, orientations=None):
     """
     位置 {ID: [x, y, z]} から、立方体と ID の文字のマーカーを作る.
 
     シミュレータでは本当の位置、実機 (estimate_viz) では推定の位置を渡す。
     offline の ID は赤、unplaced の ID は半透明の黄、fixed_id (原点のモジュール) は濃い灰色で描く。
+    orientations {ID: Quaternion} を渡すと、その ID の立方体を中心のまわりに傾ける (無い ID は傾けない)。
     ns は立方体のマーカーの名前空間 (RViz で表示を切り替える単位)。
     """
     markers = []
@@ -73,7 +74,10 @@ def true_markers(positions, velocities, edge_length, frame_id, stamp, offline=()
         cube.type = Marker.CUBE
         cube.action = Marker.ADD
         cube.pose.position = center
-        cube.pose.orientation.w = 1.0
+        if orientations and module_id in orientations:
+            cube.pose.orientation = orientations[module_id]
+        else:
+            cube.pose.orientation.w = 1.0
         cube.scale.x = cube.scale.y = cube.scale.z = size
         cube.color = color
         markers.append(cube)

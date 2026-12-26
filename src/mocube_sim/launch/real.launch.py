@@ -12,6 +12,7 @@
   ros2 launch mocube_sim real.launch.py record:=true                       # rosbag に記録
   ros2 launch mocube_sim real.launch.py record:=true title:=電流の確認       # タイトルを聞かない
   ros2 launch mocube_sim real.launch.py run_plan:=true plan_file:=$PWD/plan.json
+  ros2 launch mocube_sim real.launch.py tilt:=true                         # 立方体を IMU の傾きで傾ける
   ros2 launch mocube_sim real.launch.py origin_id:=1                        # 原点を ID1 に (既定は ID3)
 
 rosbag は <bag_dir>/<年月日_時分秒>.mcap に記録する (ディレクトリにせず 1 ファイル)。
@@ -171,7 +172,10 @@ def generate_launch_description():
         Node(package='mocube_executor', executable='move_server', output='screen'),
         Node(
             package='mocube_sim', executable='estimate_viz', output='screen',
-            parameters=[{'origin_id': LaunchConfiguration('origin_id')}]),
+            parameters=[{
+                'origin_id': LaunchConfiguration('origin_id'),
+                'tilt': LaunchConfiguration('tilt'),
+            }]),
         Node(
             package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
             condition=IfCondition(LaunchConfiguration('rviz'))),
@@ -210,6 +214,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'origin_id', default_value=str(DEFAULT_ORIGIN_ID),
             description='原点に置いて固定するモジュールの ID (state_estimator などの origin_id)'),
+        DeclareLaunchArgument(
+            'tilt', default_value='false',
+            description='RViz の立方体を IMU の傾きで傾けるか。'
+                        '起動後も ros2 param set /estimate_viz tilt true / false で切り替えられる'),
         DeclareLaunchArgument(
             'current_limit', default_value='10',
             description='全サーボの電流制限 1..63 (1 ≒ 0.1 A)。0 ならファームの起動時の値のまま'),
