@@ -32,6 +32,7 @@ device_manager が動いている状態で、ROS の環境を読み込んでか�
 
 import argparse
 import math
+import signal
 import sys
 import threading
 import time
@@ -39,6 +40,7 @@ import time
 from mocube_msgs.msg import Modules, ServoCommand, ServoCommands
 import rclpy
 from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
 
 # 指令を送り直す周期 [s] (ファームの watchdog は約 1 秒)
 SEND_PERIOD = 0.1
@@ -99,6 +101,10 @@ class IrReturnTest(Node):
         self._watched = None
         self._currents_t = {}
         self._free_requested = threading.Event()
+        # spin_once の途中で KeyboardInterrupt が出ると、そのあと spin できず停止 (0) を送れないことがある。
+        # Ctrl+C では印をつけるだけにして、spin_for が spin の合間に出す
+        self._interrupted = False
+        signal.signal(signal.SIGINT, self._on_interrupt)
         self._publisher = self.create_publisher(ServoCommands, 'servo_commands', 10)
         self.create_subscription(Modules, 'modules', self._on_modules, 10)
         self.online = set()
@@ -106,6 +112,9 @@ class IrReturnTest(Node):
         self._last = {}
         # 「途切れたあとに再び受信した」できごと: (受信した ID, 面, 送信元 ID, 時刻)
         self.events = []
+
+    def _on_interrupt(self, signum, frame):
+        self._interrupted = True
 
     def _on_modules(self, msg):
         self.online = {m.id for m in msg.modules if m.online}
@@ -153,6 +162,9 @@ class IrReturnTest(Node):
         """seconds 秒 spin する. check_enter なら、Enter が押されていたら FreeRequested を出す."""
         end = time.monotonic() + seconds
         while time.monotonic() < end:
+            if self._interrupted:
+                self._interrupted = False
+                raise KeyboardInterrupt()
             if check_enter and self._free_requested.is_set():
                 raise FreeRequested()
             rclpy.spin_once(self, timeout_sec=min(0.01, max(0.0, end - time.monotonic())))
@@ -293,7 +305,8 @@ def main():
                         help='開始前にモジュールがオンラインになるのを待つ上限 [s] (既定: 10)')
     args = parser.parse_args()
 
-    rclpy.init()
+    # rclpy に Ctrl+C を任せると先に通信を閉じられ、終わりに停止 (0) を送れない
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = IrReturnTest(stall=StallDetector(args.stall_current, args.stall_time))
     log = node.get_logger()
     moved = []

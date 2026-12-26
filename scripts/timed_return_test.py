@@ -27,6 +27,7 @@ import argparse
 import time
 
 import rclpy
+from rclpy.signals import SignalHandlerOptions
 
 from ir_return_test import (
     add_stall_arguments, drive, FLUSH_WAIT, FreeRequested, IrReturnTest, log_stall, parse_steps,
@@ -83,7 +84,8 @@ def main():
     if args.backward is None:
         args.backward = args.forward
 
-    rclpy.init()
+    # rclpy に Ctrl+C を任せると先に通信を閉じられ、終わりに停止 (0) を送れない
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = IrReturnTest('timed_return_test', StallDetector(args.stall_current, args.stall_time))
     log = node.get_logger()
     moved = []

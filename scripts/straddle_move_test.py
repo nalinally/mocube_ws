@@ -45,6 +45,7 @@ from mocube_msgs.msg import ServoCommand, ServoCommands
 from mocube_planner.commands import EDGE_LENGTH, servo_commands, SPEED_GAIN
 from mocube_planner.model import add
 import rclpy
+from rclpy.signals import SignalHandlerOptions
 
 FAST_TIME_RATIO = 0.9  # --fast-time を指定しないとき、1 マスにかかる時間に対する倍率
 
@@ -232,7 +233,8 @@ def main():
     if args.dry_run:
         return
 
-    rclpy.init()
+    # rclpy に Ctrl+C を任せると先に通信を閉じられ、終わりに停止 (0) を送れない
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = StraddleMoveTest(args.stall_current, args.stall_time)
     log = node.get_logger()
     moved = False

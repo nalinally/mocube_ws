@@ -53,6 +53,7 @@ from mocube_estimator.imu import load_calibrations
 from mocube_msgs.srv import CalibrateImu
 import numpy as np
 import rclpy
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Imu
 
 SERVO_F = 2            # F 面のサーボ
@@ -393,7 +394,8 @@ def main():
                            *(f'{m[k]:.4f}' for k in values),
                            *(getattr(args, k) for k in settings)])
 
-    rclpy.init()
+    # rclpy に Ctrl+C を任せると先に通信を閉じられ、終わりに停止 (0) を送れない
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = TiltTest(StallDetector(args.stall_current, args.stall_time))
     pair = (args.back, args.front) if args.back is not None else None
     holding = set()  # 止めて保持しているモジュール (終わるときに 0 を送り直す)
