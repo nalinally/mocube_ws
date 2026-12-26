@@ -23,6 +23,8 @@
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
 #   memo   : 落書き用
+#   calib  : IMU の初期化 (1 台につき 1 回。結果は config/imu_calibration.json に残る)。real の launch を動かしたまま使う
+#            上 = 水平に置いて実行 (つながっている全モジュール) / 下 = b 面を下に傾けて実行 (ids のモジュールだけ。f 面を下にするなら mode: 1)
 #
 # 実行してほしいコマンドは「入力済み・未実行」にしてあるので、Enter で実行する。
 
@@ -59,7 +61,7 @@ REAL_BUILD=$(tmux split-window -t "$REAL_MAIN" -v -l 30% -c "$WS" -P -F '#{pane_
 for pane in "$REAL_MAIN" "$REAL_BUILD" "$REAL_PLAN_PANE" "$REAL_TELEOP" "$REAL_PLOT"; do
     tmux send-keys -t "$pane" "source install/setup.bash && export PLAN=$SIM_PLAN ORIGIN_ID=$ORIGIN_ID && clear" Enter
 done
-tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true origin_id:=$ORIGIN_ID'
+tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true tilt:=true origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$REAL_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$REAL_PLAN_PANE" \
     'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
@@ -107,6 +109,18 @@ fi
 
 # ---- memo ----
 tmux new-window -t "$SESSION" -n memo -c "$WS"
+
+# ---- calib ----
+CALIB_LEVEL=$(tmux new-window -t "$SESSION" -n calib -c "$WS" -P -F '#{pane_id}')
+CALIB_BACK=$(tmux split-window -t "$CALIB_LEVEL" -v -c "$WS" -P -F '#{pane_id}')
+tmux send-keys -t "$CALIB_LEVEL" "source install/setup.bash && clear" Enter
+tmux send-keys -t "$CALIB_BACK" "source install/setup.bash && clear" Enter
+tmux send-keys -t "$CALIB_LEVEL" "# 1. 水平に置いて、動かさずに 2 秒以上待ってから Enter" Enter
+tmux send-keys -t "$CALIB_LEVEL" \
+    'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 0}"'
+tmux send-keys -t "$CALIB_BACK" "# 2. b 面を下に 10〜80 度傾けて、2 秒以上待ってから Enter (ids は傾けたモジュール)" Enter
+tmux send-keys -t "$CALIB_BACK" \
+    'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 2, ids: [4]}"'
 
 tmux select-window -t "$SESSION:claude"
 if [ -n "${TMUX:-}" ]; then
