@@ -142,6 +142,8 @@ ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json  # 変�
 | `NEIGHBOR,<MAC>,<ch>,<address>` | IR ビーコンを受けるたび (1 送信元あたり最大約 10 Hz/面) | 面 `FACES[ch]` の隣接を `address` に更新 |
 | `SERVO,<MAC>,<stretch>,<command>` | 結果が変わったとき + 1 秒ごと | サーボごとの書き込み結果を `/modules` の `servos` に出す。失敗が新しく出たら warning、ストレッチが全台成功になったら info (起動ごとに 1 回) |
 | `CUR,<MAC>,<c0>,...,<c5>` | 50 ms ごと (読めたサーボがあるときだけ) | サーボ 0..5 の電流を `/modules` の `servo_currents` に出す |
+| `IMU,<MAC>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>` | 50 ms ごと | 加速度 [g] と角速度 [deg/s] を `/mocube_<id>/imu/data_raw` に出す。軸は IMU のまま |
+| `IMUERR,<MAC>,<名前>=<値>,...` | IMU を 5 秒以上読めていないとき、5 秒ごと | IMU の状態を warning ログに出す |
 
 - `<MAC>` は `DC:54:75:CB:BF:2C` 形式 (PC 側で大文字化)
 - `<ch>` は 0, 1, 2 (= 面 `u`, `r`, `f`)。`<address>` は相手の ID (uint8、相手が ID 未取得なら 255)

@@ -15,6 +15,9 @@
 //                                     o = 成功 / x = 失敗 (返事なし) / - = まだ書き込んでいない
 //                                     stretch = 起動時のストレッチ, command = 最後の setPos / setFree
 //   CUR,<MAC>,<c0>,...,<c5>           サーボ 0..5 の電流 (ICS の値 0..127)。読まなかったサーボは -1
+//   IMU,<MAC>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>  加速度 [g] と角速度 [deg/s]。IMU の軸のまま
+//   IMUERR,<MAC>,<名前>=<値>,...
+//                                     IMU が読めていないときだけ。理由ごとの回数 (ImuSensor::Failures)
 //
 // PC -> モジュール (ユニキャスト):
 //   ID,<id>                    REGISTER への応答
@@ -35,6 +38,8 @@ constexpr const char* HEARTBEAT = "HEARTBEAT";
 constexpr const char* NEIGHBOR = "NEIGHBOR";
 constexpr const char* SERVO = "SERVO";
 constexpr const char* CUR = "CUR";
+constexpr const char* IMU = "IMU";
+constexpr const char* IMUERR = "IMUERR";
 constexpr const char* ID = "ID";
 constexpr const char* ACK = "ACK";
 constexpr const char* KRS = "KRS";
@@ -64,5 +69,7 @@ String makeNeighbor(const String& mac, uint8_t channel, uint8_t address);
 String makeServo(const String& mac, const String& stretch, const String& command);
 // currents はサーボ 0..5 の電流 (読まなかったサーボは -1)
 String makeCurrent(const String& mac, const int* currents, int count);
+// accel は加速度 [g]、gyro は角速度 [deg/s] (どちらも 3 軸)
+String makeImu(const String& mac, const float* accel, const float* gyro);
 
 }  // namespace protocol

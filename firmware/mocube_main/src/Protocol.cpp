@@ -64,4 +64,16 @@ String makeCurrent(const String& mac, const int* currents, int count)
     return packet;
 }
 
+String makeImu(const String& mac, const float* accel, const float* gyro)
+{
+    String packet = String(command::IMU) + "," + mac;
+    for (int i = 0; i < 3; ++i) {
+        packet += "," + String(accel[i], 4);
+    }
+    for (int i = 0; i < 3; ++i) {
+        packet += "," + String(gyro[i], 2);
+    }
+    return packet;
+}
+
 }  // namespace protocol

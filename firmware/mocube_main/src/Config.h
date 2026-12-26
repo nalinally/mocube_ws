@@ -30,6 +30,8 @@ namespace config {
 //
 // KRS ICS (TX / RX / EN):
 //   G5 / G6 / G7
+//
+// IMU (AtomS3R 内蔵の BMI270) は内部 I2C (SDA = G45, SCL = G0) で、ここのピンとは重ならない
 
 constexpr uint8_t IR_RX_PINS[3] = {G8, G38, G39};
 constexpr uint8_t IR_TX_PIN = G1;
@@ -111,5 +113,9 @@ constexpr unsigned long SERVO_REPORT_INTERVAL_MS = 1000;
 // サーボの電流 (CUR) を読んで送る間隔。読むのは最後の指令に返事があったサーボだけ
 // (返事の無いサーボを読むと 1 台ごとに KRS_TIMEOUT_MS 止まるため)
 constexpr unsigned long CURRENT_REPORT_INTERVAL_MS = 50;
+// IMU を読んで送る間隔 (IMU)。0 なら IMU に一切触らない (赤外線への影響を切り分けるとき用)
+constexpr unsigned long IMU_REPORT_INTERVAL_MS = 50;
+// IMU がこれだけ読めていなければ、読めない理由 (IMUERR) をこの間隔で送る
+constexpr unsigned long IMU_ERROR_INTERVAL_MS = 5000;
 
 }  // namespace config

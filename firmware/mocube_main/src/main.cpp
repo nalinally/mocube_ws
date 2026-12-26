@@ -9,6 +9,7 @@
 //   NeighborDetector 赤外線ビーコンによる隣接モジュール検出
 //   StatusDisplay    LCD 表示
 //   IdIndicator      インジケータ LED の点滅で ID を表示
+//   ImuSensor        内蔵 IMU の加速度・角速度
 //   (reportServoResults はサーボの書き込み結果を、reportServoCurrents は電流を PC に送る)
 //
 // 新しい機能を足すときの基本形:
@@ -23,6 +24,7 @@
 
 #include "Config.h"
 #include "IdIndicator.h"
+#include "ImuSensor.h"
 #include "NeighborDetector.h"
 #include "PcLink.h"
 #include "Protocol.h"
@@ -39,6 +41,7 @@
 PcLink pcLink;
 ServoController servos;
 NeighborDetector neighbors(pcLink);
+ImuSensor imu;
 StatusDisplay display;
 IdIndicator indicator;
 
@@ -109,6 +112,22 @@ static void reportServoCurrents(unsigned long now)
 }
 
 
+// IMU が読めていないときに、理由を PC に送る (IMU_ERROR_INTERVAL_MS ごと)
+static void reportImuError(unsigned long now)
+{
+    static unsigned long lastSentAt = 0;
+
+    if (!pcLink.isWiFiConnected() || now - lastSentAt < config::IMU_ERROR_INTERVAL_MS ||
+        !imu.isStalled(now, config::IMU_ERROR_INTERVAL_MS)) {
+        return;
+    }
+    lastSentAt = now;
+
+    pcLink.broadcast(String(protocol::command::IMUERR) + "," + pcLink.mac() + "," +
+                     imu.describeFailure());
+}
+
+
 void setup()
 {
     delay(5000);
@@ -123,6 +142,8 @@ void setup()
     servos.begin();
 
     auto cfg = M5.config();
+    // IMU は M5.Imu では見つからないので、ImuSensor が読む (理由は ImuSensor.h)
+    cfg.internal_imu = false;
 
     M5.begin(cfg);
 
@@ -136,11 +157,12 @@ void setup()
     // Wi-Fi は繋がるのを待たない。Wi-Fi が無くても赤外線やサーボの表示を確認できるようにするため
     pcLink.startWiFi(WIFI_SSID, WIFI_PASSWORD);
 
-    display.update(pcLink, servos, neighbors, millis());
+    display.update(pcLink, servos, neighbors, imu, millis());
 
     // 以前は Wi-Fi の接続待ちがサーボの起動待ちを兼ねていたので、そのぶん待ってから書き込む
     delay(config::KRS_BOOT_WAIT_MS);
     servos.applyStretch();
+    imu.begin();
     neighbors.begin();
 
     pcLink.onCommand(protocol::command::KRS, [](const protocol::Packet& packet) {
@@ -169,10 +191,17 @@ void loop()
 
     // Wi-Fi が切れている間は PC 接続状態を落とすだけで、ほかの処理は止めない
     pcLink.update(now);
-    display.update(pcLink, servos, neighbors, now);
+    display.update(pcLink, servos, neighbors, imu, now);
     indicator.update(pcLink.id(), now);
     reportServoResults(now);
     reportServoCurrents(now);
+
+    if (imu.update(now)) {
+        const ImuSensor::Sample& sample = imu.sample();
+        pcLink.broadcast(protocol::makeImu(pcLink.mac(), sample.accel, sample.gyro));
+    }
+
+    reportImuError(now);
 
     neighbors.updateBeacon(now);
 

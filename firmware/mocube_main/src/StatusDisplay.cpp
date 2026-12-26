@@ -27,9 +27,13 @@ constexpr int IR_W = 40;
 constexpr int IR_H = 16;
 constexpr int IR_PITCH = 43;
 constexpr int SEPARATOR_Y = 81;
-constexpr int SERVO_Y = 83;
-constexpr int SERVO_ROW_H = 15;
-constexpr int SERVO_COL_W = 64;
+constexpr int IMU_ACCEL_Y = 82;
+constexpr int IMU_GYRO_Y = 96;
+constexpr int IMU_LABEL_W = 8;
+constexpr int IMU_COL_W = 40;
+constexpr int SERVO_Y = 112;
+constexpr int SERVO_ROW_H = 8;
+constexpr int SERVO_COL_W = 43;
 
 // 赤外線チャンネル番号 -> 面の名前 (PC 側 protocol.FACES と同じ)
 constexpr const char* FACE_NAMES[NeighborDetector::CHANNEL_COUNT] = {"u", "r", "f"};
@@ -45,6 +49,19 @@ bool StatusDisplay::IrState::operator==(const IrState& other) const
 }
 
 bool StatusDisplay::Snapshot::operator==(const Snapshot& other) const
+{
+    if (!sameExceptImu(other) || imuOk != other.imuOk) {
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (accel[i] != other.accel[i] || gyro[i] != other.gyro[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool StatusDisplay::Snapshot::sameExceptImu(const Snapshot& other) const
 {
     if (id != other.id || wifi != other.wifi || pc != other.pc || ip != other.ip) {
         return false;
@@ -78,14 +95,17 @@ void StatusDisplay::update(
     const PcLink& link,
     const ServoController& servos,
     const NeighborDetector& neighbors,
+    const ImuSensor& imu,
     unsigned long now)
 {
-    const Snapshot snapshot = capture(link, servos, neighbors, now);
+    const Snapshot snapshot = capture(link, servos, neighbors, imu, now);
 
     if (_drawn && snapshot == _shown) {
         return;
     }
-    if (_drawn && now - _lastDraw < DRAW_INTERVAL_MS) {
+    const unsigned long interval =
+        snapshot.sameExceptImu(_shown) ? IMU_DRAW_INTERVAL_MS : DRAW_INTERVAL_MS;
+    if (_drawn && now - _lastDraw < interval) {
         return;
     }
 
@@ -106,6 +126,7 @@ StatusDisplay::Snapshot StatusDisplay::capture(
     const PcLink& link,
     const ServoController& servos,
     const NeighborDetector& neighbors,
+    const ImuSensor& imu,
     unsigned long now)
 {
     Snapshot s;
@@ -122,6 +143,11 @@ StatusDisplay::Snapshot StatusDisplay::capture(
     for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
         s.free[i] = servos.mode(i) == ServoController::Mode::Free;
         s.deg[i] = s.free[i] ? 0 : lroundf(servos.position(i));
+    }
+    s.imuOk = !imu.isStalled(now, IMU_STALE_MS) && config::IMU_REPORT_INTERVAL_MS != 0;
+    for (int i = 0; i < 3 && s.imuOk; ++i) {
+        s.accel[i] = lroundf(imu.sample().accel[i] * 100);
+        s.gyro[i] = lroundf(imu.sample().gyro[i]);
     }
     return s;
 }
@@ -145,6 +171,8 @@ void StatusDisplay::draw(lgfx::LovyanGFX& gfx, const Snapshot& s)
     }
 
     gfx.drawFastHLine(0, SEPARATOR_Y, SCREEN_SIZE, COLOR_DARK_GRAY);
+
+    drawImu(gfx, s);
 
     for (int i = 0; i < config::KRS_SERVO_COUNT; ++i) {
         drawServo(gfx, i, s.free[i], s.deg[i]);
@@ -217,27 +245,45 @@ void StatusDisplay::drawIr(lgfx::LovyanGFX& gfx, int channel, const IrState& ir)
     gfx.drawString(text, x + IR_W / 2, IR_Y + IR_H / 2 + 1);
 }
 
-void StatusDisplay::drawServo(lgfx::LovyanGFX& gfx, int servoId, bool free, long deg)
+void StatusDisplay::drawImu(lgfx::LovyanGFX& gfx, const Snapshot& s)
 {
-    // 2 列 x 3 行。左列 0, 2, 4 / 右列 1, 3, 5
-    const int x = (servoId % 2) * SERVO_COL_W;
-    const int y = SERVO_Y + (servoId / 2) * SERVO_ROW_H;
-
     gfx.setFont(&fonts::Font2);
-
     gfx.setTextDatum(textdatum_t::top_left);
     gfx.setTextColor(COLOR_GRAY);
-    gfx.drawNumber(servoId, x + 3, y);
+    gfx.drawString("a", 0, IMU_ACCEL_Y);
+    gfx.drawString("g", 0, IMU_GYRO_Y);
 
     gfx.setTextDatum(textdatum_t::top_right);
-    if (free) {
-        gfx.setTextColor(COLOR_DARK_GRAY);
-        gfx.drawString("FREE", x + SERVO_COL_W - 6, y);
+    gfx.setTextColor(s.imuOk ? COLOR_WHITE : COLOR_RED);
+    for (int i = 0; i < 3; ++i) {
+        char accel[12] = "--";
+        char gyro[12] = "--";
+        if (s.imuOk) {
+            snprintf(accel, sizeof(accel), "%+.2f", s.accel[i] / 100.0f);
+            snprintf(gyro, sizeof(gyro), "%+ld", s.gyro[i]);
+        }
+        const int right = IMU_LABEL_W + (i + 1) * IMU_COL_W;
+        gfx.drawString(accel, right, IMU_ACCEL_Y);
+        gfx.drawString(gyro, right, IMU_GYRO_Y);
     }
-    else {
-        char text[8];
+}
+
+void StatusDisplay::drawServo(lgfx::LovyanGFX& gfx, int servoId, bool free, long deg)
+{
+    // 小さい字で 3 列 x 2 行
+    const int x = (servoId % 3) * SERVO_COL_W;
+    const int y = SERVO_Y + (servoId / 3) * SERVO_ROW_H;
+
+    gfx.setFont(&fonts::Font0);
+    gfx.setTextDatum(textdatum_t::top_left);
+    gfx.setTextColor(COLOR_GRAY);
+    gfx.drawNumber(servoId, x + 1, y);
+
+    char text[12] = "FREE";
+    if (!free) {
         snprintf(text, sizeof(text), deg > 0 ? "+%ld" : "%ld", deg);
-        gfx.setTextColor(COLOR_WHITE);
-        gfx.drawString(text, x + SERVO_COL_W - 6, y);
     }
+    gfx.setTextDatum(textdatum_t::top_right);
+    gfx.setTextColor(free ? COLOR_DARK_GRAY : COLOR_WHITE);
+    gfx.drawString(text, x + SERVO_COL_W - 6, y);
 }

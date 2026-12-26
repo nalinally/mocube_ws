@@ -19,8 +19,9 @@ mocube_main/
 │   ├── PcLink.h/.cpp           # Wi-Fi, UDP, ID 取得, heartbeat, コマンド振り分け
 │   ├── ServoController.h/.cpp  # KRS サーボ (ICS)
 │   ├── NeighborDetector.h/.cpp # 赤外線ビーコンによる隣接検出
-│   ├── StatusDisplay.h/.cpp    # LCD 表示 (ID / WiFi / PC / IP / サーボ)
+│   ├── StatusDisplay.h/.cpp    # LCD 表示 (ID / WiFi / PC / IP / 赤外線 / IMU / サーボ)
 │   ├── IdIndicator.h/.cpp      # インジケータ LED の点滅で ID を表示
+│   ├── ImuSensor.h/.cpp        # 内蔵 IMU (BMI270) を読む
 │   ├── NecFormat.h             # NEC フレームの定数・エンコード・検証
 │   ├── IrNecReceiver.h/.cpp    # 3ch 赤外線受信 (ISR + デコード)
 │   └── IrNecTransmitter.h/.cpp # 赤外線送信 (RMT)
@@ -34,6 +35,7 @@ mocube_main/
 |---|---|---|
 | ICS TX / RX / EN | G5 / G6 / G7 | `Serial1`, 115200 bps, 8E1 (atoms3-ics-shield の配線) |
 | IR 受信 ch0 / ch1 / ch2 | G8 / G38 / G39 | PC 側の面 `u` / `r` / `f` に対応 |
+| IMU の I2C SDA / SCL | G45 / G0 | AtomS3R の中の配線。画面のバックライトと同じ I2C |
 | IR 送信 | G1 | RMT channel 0, 38 kHz, duty 33% |
 | インジケータ LED | G2 | HIGH で点灯。ID + 1 回点滅して ID を知らせる |
 
@@ -72,10 +74,11 @@ servos.update(now)                ← setPosWd のウォッチドッグ
 pcLink.update(now)                ← Wi-Fi に繋がった瞬間に UDP を開いて REGISTER。繋がっている間は
                                      UDP 1 パケット処理 / REGISTER / HEARTBEAT / ACK タイムアウト。
                                      切断中は PC 接続を false にするだけで、以下の処理は止めない
-display.update(pcLink, servos, now) ← 表示内容が変わっていたら描き直す (最短 100 ms 間隔)
+display.update(pcLink, servos, neighbors, imu, now) ← 表示内容が変わっていたら描き直す (最短 100 ms 間隔)
 indicator.update(pcLink.id(), now) ← ID + 1 回点滅 → 消灯、を繰り返す
 reportServoResults(now)           ← サーボの書き込み結果 SERVO を、変わったとき + 1 秒ごとに送る
 reportServoCurrents(now)          ← 50 ms ごとに、最後の指令に返事があったサーボの電流を getCur で読んで CUR を送る
+imu.update(now)                   ← 50 ms ごとに IMU を読んで IMU を送る
 neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 ```
 
@@ -139,6 +142,16 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 - 受信したフレームはすべてシリアルに `IR RX<ch+1>: ADDR=.. CMD=.. DATA=..` と出る (ch は 1 始まり表示)
 - `IR,send,<raw>` で任意の 32bit を送れる (`strtoul(..., 0)` なので `0x..` も 10 進も可)
 
+### ImuSensor
+
+- **AtomS3R 専用**。IMU は BMI270 で、内部 I2C (G45 / G0) のアドレス 0x68 にある。赤外線受信のピンとは別。
+  R の付かない AtomS3 は IMU が MPU6886 で、赤外線受信 (G38 / G39) とピンが重なる。対応していない
+- `M5.Imu` は使わない (入れている版は BMI270 を 0x69 で探すので見つからない)。M5Unified の `BMI270_Class` を 0x68 で直接使う
+- 範囲は ±8 g、±2000 deg/s。初期化で BMI270 に設定ファイル (8 KB) を送るので、起動が 0.2 秒ほど延びる
+- 5 秒以上読めていなければ、`IMUERR` で状態を PC に送る (device_manager が warning に出す)。`board` は 18 が AtomS3R、
+  `chipId` は 0x24 が BMI270、`status` は下位 4 bit が 1 なら初期化成功。10 秒読めなければ初期化しなおす
+- `Config.h` の `IMU_REPORT_INTERVAL_MS` を 0 にすると IMU に一切触らない
+
 ### IdIndicator
 
 - ID + 1 回 (1 回 250 ms, 前半 ON / 後半 OFF) 点滅したあと 1000 ms 消灯、を繰り返す。例: ID 2 なら 3 回点滅
@@ -193,9 +206,10 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 │     192.168.97.12      │  IP (小さめ。Wi-Fi 切断中は赤で "No WiFi")
 │ [u:05] [r:--] [f:??]   │  赤外線受信 ch0..2 (面 u/r/f) で最後に受けたビーコンの送信元 ID
 │────────────────────────│
-│0  FREE      1     +45  │  サーボ 0..5 に最後に送った指令
-│2  FREE      3    -135  │  FREE = 脱力 / 数字 = 角度 [deg] (整数に丸める)
-│4  FREE      5       0  │  回転モードのサーボでは速さと向き (0 = 停止)
+│a  +0.01  -0.02  +1.00  │  IMU の加速度 x y z [g] (IMU の軸のまま。1 秒以上読めていなければ赤い --)
+│g     +0     -1     +0  │  角速度 x y z [deg/s]
+│0 FREE  1  +45  2 FREE  │  サーボ 0..5 に最後に送った指令 (小さい字)。FREE = 脱力 / 数字 = 角度 [deg]
+│3 -135  4 FREE  5    0  │  (整数に丸める)。回転モードのサーボでは速さと向き (0 = 停止)
 └────────────────────────┘
 ```
 
@@ -210,7 +224,8 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
   値は `NeighborDetector::channel(ch)` (ビーコンを受けるたびに address と受信時刻を記録) から読む。
   PC の `/modules` の `receivers` と同じ情報を、モジュール単体で確認できる
 - `update()` を毎ループ呼び、表示に使う値 (`Snapshot`: ID, Wi-Fi, PC, IP, 赤外線, 各サーボの状態) が前回と違うときだけ
-  描き直す。サーボ指令を受けると次のループで (最短 100 ms 間隔で) 反映される。赤外線が途切れて緑から灰に変わるのも同じ
+  描き直す。サーボ指令を受けると次のループで (最短 100 ms 間隔で) 反映される。赤外線が途切れて緑から灰に変わるのも同じ。
+  IMU の値だけが変わったときは 300 ms 間隔にして、描画で loop を止める時間を減らす
 - 128x128 の画面外バッファ (`M5Canvas`, 内部 RAM 32 KB) に描いてから一度に転送するのでちらつかない。
   1 回の描画は数 ms。確保に失敗したら LCD に直接描く (シリアルに `createSprite failed`)
 - `PcLink::update()` は表示のことを知らない (以前は「表示が変わったか」を返していた)
@@ -231,6 +246,8 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 | `IR RXn: ADDR=0x.. CMD=0x.. DATA=0x........` | 受信器 n (1 始まり) でフレームを受信 |
 | `IR RXn: INVALID DATA=0x........` | 32bit 読めたが反転チェック NG (ノイズ、別の送信機、ビット化け) |
 | `IR TX: 0x........` / `IR TX: failed` | `IR,send` コマンドの結果 |
+| `IMU: ready` | IMU の設定が終わった |
+| `IMU: ready=0,board=..,chipId=..,status=..` | IMU を初期化できなかった (見方は ImuSensor の節) |
 | `PcLink: too many handlers` | `onCommand` の登録数オーバー (`PcLink::MAX_HANDLERS`) |
 
 切り分けのヒント:
