@@ -3,7 +3,7 @@
 #
 #   ./tmux.sh                 # ポートは /dev/ttyACM0
 #   ./tmux.sh /dev/ttyACM1    # 書き込み・シリアルモニタのポートを指定
-#   ORIGIN_ID=1 ./tmux.sh     # 原点に固定するモジュールの ID (既定は 3)。real と sim の launch に origin_id:= で渡す
+#   ORIGIN_ID=3 ./tmux.sh     # 原点に固定するモジュールの ID (既定は 1)。real と sim の launch に origin_id:= で渡す
 #
 # window:
 #   claude : Claude Code
@@ -16,8 +16,8 @@
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
 #            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
 #            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
-#            計画は $PLAN (既定は u_to_t: U 字から T 字へ。5 台、4 手。計画の ID1 は U 字の床の真ん中。real window も同じ計画)。
-#            原点に固定するモジュールは $ORIGIN_ID (既定は ID3。sim では計画の ID1 を ID3 に付け替えて置く)。
+#            計画は $PLAN (既定は cat_to_dog: 猫から犬へ。5 台、4 手。計画の ID1 は猫の左下。real window も同じ計画。逆は dog_to_cat)。
+#            原点に固定するモジュールは $ORIGIN_ID (既定は ID1 で、計画の ID1 と同じ。ほかの ID にすると、sim では計画の ID1 をその ID に付け替えて置く)。
 #            ペインで export ORIGIN_ID=... し直してから launch すれば、セッションを作り直さずに変えられる
 #            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
@@ -35,10 +35,10 @@ PORT=${1:-/dev/ttyACM0}
 WS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 FW=$WS/firmware/mocube_main
 # real と sim の window で使う計画 ($PLAN) と、sim の ROS_DOMAIN_ID
-SIM_PLAN=$WS/src/mocube_planner/results/u_to_t_commands.json
+SIM_PLAN=$WS/src/mocube_planner/results/cat_to_dog_commands.json
 SIM_DOMAIN=77
 # 原点に固定するモジュールの ID (real と sim の launch の origin_id)
-ORIGIN_ID=${ORIGIN_ID:-3}
+ORIGIN_ID=${ORIGIN_ID:-1}
 
 if tmux has-session -t "$SESSION" 2>/dev/null; then
     if [ -n "${TMUX:-}" ]; then
