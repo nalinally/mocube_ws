@@ -55,7 +55,8 @@ import numpy as np
 import rclpy
 from sensor_msgs.msg import Imu
 
-SERVO_F = 2            # F 面のサーボ。正回転で手前が上がる
+SERVO_F = 2            # F 面のサーボ
+UP = -1                # 手前が上がる回転の向き。F 面は正回転で隣が下がる (mocube_estimator の geometry.DRIVES)
 CALIBRATION_FILE = Path(__file__).resolve().parents[1] / 'config' / 'imu_calibration.json'
 MAX_STD_DEG = 0.5      # 測っている間のばらつきがこれより大きければ、揺れていたとみなして印をつける
 MIN_SAMPLES = 10       # 平均に要る IMU の数 (20 Hz なので 0.5 秒分)
@@ -296,14 +297,14 @@ def run_trial(node, back, front, args, writer, trial):
         return
     differences = []
     for cycle in range(1, args.cycles + 1):
-        move(node, back, args.speed, args.up_time, '上げている')
+        move(node, back, UP * args.speed, args.up_time, '上げている')
         up = record(cycle, 'up', f'{cycle} 回目 上げ ')
-        move(node, back, args.speed, args.extra_time, '上げている')
+        move(node, back, UP * args.speed, args.extra_time, '上げている')
         node.spin_for(0.3)
-        move(node, back, -args.speed, args.extra_time, '下げている')
+        move(node, back, -UP * args.speed, args.extra_time, '下げている')
         down = record(cycle, 'down', f'{cycle} 回目 下げ ')
         # 初めの位置へ。途切れていた赤外線が戻ったら、行き過ぎないようそこで止める
-        move(node, back, -args.speed, args.up_time, '下げている', time.time())
+        move(node, back, -UP * args.speed, args.up_time, '下げている', time.time())
         node.spin_for(0.5)
         differences.append([up['plane_deg'] - down['plane_deg'],
                             up['lean_deg'] - down['lean_deg']])
@@ -347,7 +348,7 @@ def main():
     parser.add_argument('--back', type=int, help='奥 (駆動する側) の ID。省くと聞く')
     parser.add_argument('--front', type=int, help='手前 (持ち上がる側) の ID。省くと聞く')
     parser.add_argument('--cycles', type=int, default=3, help='往復の回数 (既定: 3)')
-    parser.add_argument('--speed', type=float, default=10.0, help='回転指令の大きさ (既定: 10)')
+    parser.add_argument('--speed', type=float, default=10.0, help='回転指令の大きさ (既定: 10。向きは自動)')
     parser.add_argument('--up-time', type=float, default=1.5,
                         help='測る高さまで上げる時間 [s] (既定: 1.5。速さ 10 で約 1/3 マス)')
     parser.add_argument('--extra-time', type=float, default=0.5,
