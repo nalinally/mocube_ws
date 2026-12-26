@@ -21,7 +21,8 @@ mocube_main/
 │   ├── NeighborDetector.h/.cpp # 赤外線ビーコンによる隣接検出
 │   ├── StatusDisplay.h/.cpp    # LCD 表示 (ID / WiFi / PC / IP / 赤外線 / IMU / サーボ)
 │   ├── IdIndicator.h/.cpp      # インジケータ LED の点滅で ID を表示
-│   ├── ImuSensor.h/.cpp        # 内蔵 IMU (BMI270) を読む
+│   ├── ImuSensor.h/.cpp        # 内蔵 IMU を読む (機種を見て BMI270 / MPU6886 を選ぶ)
+│   ├── Mpu6886Reader.h/.cpp    # AtomS3 の IMU (MPU6886) を赤外線の合間に読む
 │   ├── NecFormat.h             # NEC フレームの定数・エンコード・検証
 │   ├── IrNecReceiver.h/.cpp    # 3ch 赤外線受信 (ISR + デコード)
 │   └── IrNecTransmitter.h/.cpp # 赤外線送信 (RMT)
@@ -35,7 +36,7 @@ mocube_main/
 |---|---|---|
 | ICS TX / RX / EN | G5 / G6 / G7 | `Serial1`, 115200 bps, 8E1 (atoms3-ics-shield の配線) |
 | IR 受信 ch0 / ch1 / ch2 | G8 / G38 / G39 | PC 側の面 `u` / `r` / `f` に対応 |
-| IMU の I2C SDA / SCL | G45 / G0 | AtomS3R の中の配線。画面のバックライトと同じ I2C |
+| IMU の I2C SDA / SCL | G45 / G0 (AtomS3R)、G38 / G39 (AtomS3) | マイコンの中の配線。AtomS3 では IR 受信 ch1 / ch2 と同じピン |
 | IR 送信 | G1 | RMT channel 0, 38 kHz, duty 33% |
 | インジケータ LED | G2 | HIGH で点灯。ID + 1 回点滅して ID を知らせる |
 
@@ -144,12 +145,17 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 
 ### ImuSensor
 
-- **AtomS3R 専用**。IMU は BMI270 で、内部 I2C (G45 / G0) のアドレス 0x68 にある。赤外線受信のピンとは別。
-  R の付かない AtomS3 は IMU が MPU6886 で、赤外線受信 (G38 / G39) とピンが重なる。対応していない
+- 起動時に機種を見て読み方を選ぶので、AtomS3R と AtomS3 に同じファームを書き込める
+- **AtomS3R** の IMU は BMI270 で、内部 I2C (G45 / G0) のアドレス 0x68 にある。赤外線受信のピンとは別
+- **AtomS3** (R の付かないほう。ID1) の IMU は MPU6886 で、I2C が赤外線受信 ch1 / ch2 (G38 / G39) と同じピン。
+  `Mpu6886Reader` が、NEC の間隔から次の mark まで余裕があると分かる瞬間だけ ch1 / ch2 の受信を止め、自前の I2C (約 0.2 ms) で読む。
+  範囲は ±2 g、±500 deg/s。以下は AtomS3R の話
 - `M5.Imu` は使わない (入れている版は BMI270 を 0x69 で探すので見つからない)。M5Unified の `BMI270_Class` を 0x68 で直接使う
 - 範囲は ±8 g、±2000 deg/s。初期化で BMI270 に設定ファイル (8 KB) を送るので、起動が 0.2 秒ほど延びる
 - 5 秒以上読めていなければ、`IMUERR` で状態を PC に送る (device_manager が warning に出す)。`board` は 18 が AtomS3R、
-  `chipId` は 0x24 が BMI270、`status` は下位 4 bit が 1 なら初期化成功。10 秒読めなければ初期化しなおす
+  `chipId` は 0x24 が BMI270、`status` は下位 4 bit が 1 なら初期化成功。10 秒読めなければ初期化しなおす。
+  AtomS3 (`board=11`) では読めない理由ごとの回数になる (`Mpu6886Reader::Failures`)。`sdaLow` / `sclLow` は線が LOW のまま、
+  `irBusy` は赤外線の合間が無い、`noAck` は応答が無い、`whoAmI` は 25 が MPU6886
 - `Config.h` の `IMU_REPORT_INTERVAL_MS` を 0 にすると IMU に一切触らない
 
 ### IdIndicator
@@ -247,6 +253,8 @@ neighbors.updateBeacon(now)       ← 100 ms ごとに自分の ID を IR 送信
 | `IR RXn: INVALID DATA=0x........` | 32bit 読めたが反転チェック NG (ノイズ、別の送信機、ビット化け) |
 | `IR TX: 0x........` / `IR TX: failed` | `IR,send` コマンドの結果 |
 | `IMU: ready` | IMU の設定が終わった |
+| `IMU: no response` / `IMU: unexpected WHO_AM_I=..` | AtomS3 の IMU が応答しない / 別の部品 |
+| `IMU: settings lost, configuring again` | AtomS3 の IMU の設定が消えていたので、設定しなおす |
 | `IMU: ready=0,board=..,chipId=..,status=..` | IMU を初期化できなかった (見方は ImuSensor の節) |
 | `PcLink: too many handlers` | `onCommand` の登録数オーバー (`PcLink::MAX_HANDLERS`) |
 

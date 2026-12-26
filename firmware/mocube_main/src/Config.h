@@ -31,11 +31,16 @@ namespace config {
 // KRS ICS (TX / RX / EN):
 //   G5 / G6 / G7
 //
-// IMU (AtomS3R 内蔵の BMI270) は内部 I2C (SDA = G45, SCL = G0) で、ここのピンとは重ならない
+// IMU の I2C (マイコンの中の配線なので変えられない):
+//   AtomS3R (BMI270)  SDA = G45, SCL = G0 … ここのピンとは重ならない
+//   AtomS3  (MPU6886) SDA = G38, SCL = G39 … IR RX の ch1 / ch2 と共用。Mpu6886Reader が赤外線の合間に読む
 
 constexpr uint8_t IR_RX_PINS[3] = {G8, G38, G39};
 constexpr uint8_t IR_TX_PIN = G1;
 constexpr uint8_t INDICATOR_PIN = G2;
+
+constexpr uint8_t IMU_SDA_PIN = G38;  // AtomS3 のときだけ使う
+constexpr uint8_t IMU_SCL_PIN = G39;
 
 constexpr uint8_t KRS_ICS_TX = G5;
 constexpr uint8_t KRS_ICS_RX = G6;

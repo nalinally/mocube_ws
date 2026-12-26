@@ -5,15 +5,17 @@
 #include <utility/imu/BMI270_Class.hpp>
 
 #include "Config.h"
+#include "Mpu6886Reader.h"
 
 /**
- * AtomS3R 内蔵の IMU (BMI270) を読む。
+ * 内蔵の IMU を読む。機種を見て、AtomS3R なら BMI270 を、AtomS3 なら MPU6886 を読む。
  *
- * IMU は内部 I2C (SDA = G45, SCL = G0, アドレス 0x68) にあり、赤外線受信のピンとは別なので、
+ * AtomS3R の IMU は内部 I2C (SDA = G45, SCL = G0, アドレス 0x68) にあり、赤外線受信のピンとは別なので、
  * M5Unified の I2C と BMI270 のドライバをそのまま使える。ただし M5.Imu は使わない
  * (入れている版の M5.Imu は BMI270 を 0x69 で探すので、0x68 の AtomS3R では見つからない)。
  *
- * AtomS3 (R の付かないほう) の IMU は MPU6886 で、赤外線受信 (G38 / G39) とピンが重なる。対応していない。
+ * AtomS3 (R の付かないほう) の IMU は MPU6886 で、赤外線受信 (G38 / G39) とピンが重なるので、
+ * Mpu6886Reader が赤外線の合間に読む。
  */
 class ImuSensor {
 public:
@@ -23,7 +25,9 @@ public:
         float gyro[3];   // [deg/s]
     };
 
-    // M5.begin() の後に呼ぶ。BMI270 の設定ファイル (8 KB) を送るので 0.2 秒ほどかかる
+    explicit ImuSensor(NeighborDetector& neighbors) : _mpu6886(neighbors) {}
+
+    // M5.begin() と NeighborDetector::begin() の後に呼ぶ。AtomS3R では BMI270 の設定ファイル (8 KB) を送るので 0.2 秒ほどかかる
     void begin();
 
     // 毎 loop 呼ぶ。新しい値が揃ったら true (config::IMU_REPORT_INTERVAL_MS ごと)
@@ -46,6 +50,8 @@ private:
     static constexpr unsigned long RESTART_MS = 10000;
 
     m5::BMI270_Class _bmi270{ADDRESS, 400000, &m5::In_I2C};
+    Mpu6886Reader _mpu6886;
+    bool _isAtomS3 = false;
     bool _ready = false;
     unsigned long _lastBegin = 0;
     unsigned long _lastPoll = 0;

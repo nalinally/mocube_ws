@@ -41,6 +41,10 @@ public:
     // "IR,send,<raw>"  raw は 0x 付き16進でも10進でもよい
     void handleCommand(const protocol::Packet& packet);
 
+    // IMU と共用のピンの受信を止める / 再開する (IrNecReceiver を参照)。AtomS3 の IMU を読むときだけ使う
+    bool pauseSharedPins(bool force = false) { return _receiver.pauseSharedPins(force); }
+    bool resumeSharedPins() { return _receiver.resumeSharedPins(); }
+
     const ChannelState& channel(int ch) const { return _channels[ch]; }
 
 private:

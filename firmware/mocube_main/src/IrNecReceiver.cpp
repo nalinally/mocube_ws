@@ -1,5 +1,8 @@
 #include "IrNecReceiver.h"
 
+#include <driver/gpio.h>
+#include <soc/gpio_struct.h>
+
 #include "NecFormat.h"
 
 namespace {
@@ -90,6 +93,84 @@ void IRAM_ATTR IrNecReceiver::handleInterrupt(uint8_t channel)
         digitalRead(_pins[channel]);
 
     ch.writeIndex = nextWrite;
+}
+
+namespace {
+
+constexpr uint8_t SHARED_CHANNELS[] = {1, 2};
+
+// 割り込みの保留を消す (GPIO32 以上は別のレジスタ)
+void clearPending(uint8_t pin)
+{
+    if (pin < 32) {
+        GPIO.status_w1tc = 1UL << pin;
+    } else {
+        GPIO.status1_w1tc.val = 1UL << (pin - 32);
+    }
+}
+
+// HIGH になってからの時間がこの範囲なら、次に LOW になるまで 0.3 ms 以上ある。
+// space の長さは 562 us (0) / 1687 us (1) / 4500 us (leader) のどれか、またはフレームの合間なので、
+// ある長さを過ぎれば次の長さまでは LOW にならない。受信器で space が 0.2 ms ほど伸び縮みする分を見込む
+struct SafeRange {
+    uint32_t minUs;
+    uint32_t maxUs;
+};
+constexpr SafeRange SAFE_RANGES[] = {
+    {0, 100},
+    {800, 1150},
+    {1950, 3900},
+    {5500, UINT32_MAX},  // フレームの合間。次のフレームの始まりは分からないが、めったに重ならない
+};
+
+}  // namespace
+
+bool IrNecReceiver::isSpaceSafe(uint8_t channel) const
+{
+    if (digitalRead(_pins[channel]) == LOW) {
+        return false;
+    }
+    const uint32_t age = micros() - _channels[channel].lastEdgeUs;
+    for (const SafeRange& range : SAFE_RANGES) {
+        if (age >= range.minUs && age <= range.maxUs) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IrNecReceiver::pauseSharedPins(bool force)
+{
+    noInterrupts();
+    bool safe = true;
+    for (uint8_t channel : SHARED_CHANNELS) {
+        safe = safe && isSpaceSafe(channel);
+    }
+    if (safe || force) {
+        for (uint8_t channel : SHARED_CHANNELS) {
+            gpio_intr_disable(static_cast<gpio_num_t>(_pins[channel]));
+        }
+    }
+    interrupts();
+    return safe || force;
+}
+
+bool IrNecReceiver::resumeSharedPins()
+{
+    bool idle = true;
+    noInterrupts();
+    for (uint8_t channel : SHARED_CHANNELS) {
+        const uint8_t pin = _pins[channel];
+        clearPending(pin);  // I2C の波形によるもの
+        gpio_intr_enable(static_cast<gpio_num_t>(pin));
+        if (digitalRead(pin) == LOW) {
+            idle = false;
+            handleInterrupt(channel);
+            clearPending(pin);
+        }
+    }
+    interrupts();
+    return idle;
 }
 
 void IrNecReceiver::update()

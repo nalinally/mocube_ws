@@ -31,6 +31,13 @@ public:
     void begin(MessageCallback callback = nullptr);
     void update();
 
+    // ch1 / ch2 のピン (AtomS3 では IMU の I2C と共用) の受信を一時的に止める。Mpu6886Reader が使う。
+    // 次の赤外線の mark がすぐ (約 0.3 ms 以内に) 来るかもしれないときは、止めずに false。force なら必ず止める
+    bool pauseSharedPins(bool force = false);
+    // 受信を再開する。止めている間に赤外線が来て LOW になっていれば、そのエッジを今の時刻で記録して false。
+    // エッジが遅れるのは止めていた時間 (0.4 ms 以下) だけなので、デコードの許容範囲に収まる
+    bool resumeSharedPins();
+
 private:
     struct Edge {
         uint32_t durationUs;  // 直前のエッジからこのエッジまでの時間
@@ -73,6 +80,9 @@ private:
     static void IRAM_ATTR isr2();
 
     void IRAM_ATTR handleInterrupt(uint8_t channel);
+
+    // このピンが HIGH で、NEC の間隔から見て次の mark までに余裕があるか
+    bool isSpaceSafe(uint8_t channel) const;
 
     void processEdge(uint8_t channel, bool level, uint32_t durationUs);
     void resetDecoder(Channel& channel);

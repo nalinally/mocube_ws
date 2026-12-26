@@ -17,6 +17,12 @@ void ImuSensor::begin()
         return;
     }
     _lastBegin = millis();
+    _isAtomS3 = M5.getBoard() == m5::board_t::board_M5AtomS3;
+    if (_isAtomS3) {
+        _mpu6886.begin();
+        _lastSample = _lastBegin;  // 起動にかかった時間を「読めていない時間」に数えない
+        return;
+    }
     _ready = M5.getBoard() == m5::board_t::board_M5AtomS3R &&
              _bmi270.begin() != m5::IMU_Base::imu_spec_none &&
              (_bmi270.readRegister8(REG_INTERNAL_STATUS) & 0x0F) == 1;
@@ -27,6 +33,13 @@ bool ImuSensor::update(unsigned long now)
 {
     if (config::IMU_REPORT_INTERVAL_MS == 0) {
         return false;
+    }
+    if (_isAtomS3) {
+        if (!_mpu6886.update(now, _sample.accel, _sample.gyro)) {
+            return false;
+        }
+        _lastSample = now;
+        return true;
     }
     if (now - _lastSample >= RESTART_MS && now - _lastBegin >= RESTART_MS) {
         begin();
@@ -52,6 +65,9 @@ bool ImuSensor::update(unsigned long now)
 
 String ImuSensor::describeFailure()
 {
+    if (_isAtomS3) {
+        return String("board=") + static_cast<int>(M5.getBoard()) + "," + _mpu6886.describeFailure();
+    }
     return String("ready=") + _ready + ",board=" + static_cast<int>(M5.getBoard()) +
            ",chipId=0x" + String(_bmi270.readRegister8(REG_CHIP_ID), HEX) +
            ",status=0x" + String(_bmi270.readRegister8(REG_INTERNAL_STATUS), HEX);

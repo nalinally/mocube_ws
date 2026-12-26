@@ -41,7 +41,7 @@
 PcLink pcLink;
 ServoController servos;
 NeighborDetector neighbors(pcLink);
-ImuSensor imu;
+ImuSensor imu(neighbors);
 StatusDisplay display;
 IdIndicator indicator;
 
@@ -162,8 +162,8 @@ void setup()
     // 以前は Wi-Fi の接続待ちがサーボの起動待ちを兼ねていたので、そのぶん待ってから書き込む
     delay(config::KRS_BOOT_WAIT_MS);
     servos.applyStretch();
-    imu.begin();
     neighbors.begin();
+    imu.begin();
 
     pcLink.onCommand(protocol::command::KRS, [](const protocol::Packet& packet) {
         servos.handleCommand(packet);
