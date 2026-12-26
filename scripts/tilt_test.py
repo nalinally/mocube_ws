@@ -6,11 +6,12 @@
   4 2 : 奥 ID4・手前 ID2 で測る    r : 直前と同じ組み合わせをもう一度    q : 終わる
 
 ID を入れたあとの流れ (それぞれ、Enter の前にしておくことを表示する):
-  Enter -> f 面を下に傾けた姿勢で IMU を較正 (calibrate_imu の mode 1)
+  Enter -> b 面 (奥側) を下に傾けた姿勢で IMU を較正 (calibrate_imu の mode 2)
   Enter -> 水平に置いた姿勢で IMU を較正 (mode 0) -> そのまま動かし始める
-  較正に失敗したら理由を出して、同じところをもう一度聞く。s でその較正を飛ばし、q でその試行をやめる。
-  一度も較正していないモジュールがあるときだけ、mode 1 の前に水平での較正が 1 回増える
-  (mode 1 は水平の較正が済んでいないとできないため)。
+  この 2 つの較正は、前に済ませたモジュールでも、r でくり返すときも、試行ごとに必ず行う。
+  較正に失敗したら理由を出して、同じところをもう一度聞く。q でその試行をやめる。
+  一度も較正していないモジュールがあるときだけ、その前に水平での較正が 1 回増える
+  (mode 2 は水平の較正が済んでいないとできないため)。
 
 1 往復の動き (揃った位置から始める):
   上げる (--up-time) -> 止めて測る [上げ] -> さらに上げる (--extra-time)
@@ -61,7 +62,7 @@ MAX_STD_DEG = 0.5      # 測っている間のばらつきがこれより大き�
 MIN_SAMPLES = 10       # 平均に要る IMU の数 (20 Hz なので 0.5 秒分)
 IR_FRESH = 1.0         # 隣接を確かめるとき、これより新しい受信だけを見る [s]
 CALIBRATE_TIMEOUT = 5.0  # calibrate_imu の返事を待つ上限 [s]
-YAW_UNSET_DEG = 0.05   # 較正の鉛直まわりの向きがこれより 0 に近ければ、FRONT_DOWN をしていないとみなす
+YAW_UNSET_DEG = 0.05   # 較正の鉛直まわりの向きがこれより 0 に近ければ、向きの較正をしていないとみなす
 
 
 class TrialError(RuntimeError):
@@ -76,7 +77,7 @@ def tilt_degrees(up):
 
 
 def front_is_set(rotation):
-    """較正の回転に、FRONT_DOWN で決めた鉛直まわりの向きが入っているか."""
+    """較正の回転に、BACK_DOWN (か FRONT_DOWN) で決めた鉛直まわりの向きが入っているか."""
     yaw = math.atan2(rotation[1][0] - rotation[0][1], rotation[0][0] + rotation[1][1])
     return abs(math.degrees(yaw)) > YAW_UNSET_DEG
 
@@ -168,29 +169,31 @@ def load_rotations(node, ids, path):
     for i in ids:
         calibration = calibrations.get(node.macs[i])
         if calibration is None:
-            raise TrialError(f'ID{i} の IMU が較正されていません。較正の手順を飛ばさずに行ってください')
+            raise TrialError(f'ID{i} の IMU が較正されていません')
         if not front_is_set(calibration.rotation):
-            log.warn(f'ID{i} は FRONT_DOWN をしていないようです。面内と前後の傾きが混ざります')
+            log.warn(f'ID{i} は向きの較正をしていないようです。面内と前後の傾きが混ざります')
         rotations[i] = calibration.rotation
     return rotations
 
 
 def calibrate_step(node, title, todo, mode, ids):
-    """Enter の前にしておくことを表示し、Enter で較正する. 成功するか s で飛ばすまで繰り返す."""
+    """Enter の前にしておくことを表示し、Enter で較正する. 成功するまで繰り返す."""
     print(f'\n■ {title}\n  Enter の前に:')
     for line in todo:
         print(f'    - {line}')
     while True:
-        answer = node.ask('  できたら Enter (s = この較正を飛ばす / q = この試行をやめる): ')
+        answer = node.ask('  できたら Enter (q = この試行をやめる): ')
         if answer is None or answer.lower() == 'q':
             raise TrialError('較正の途中でやめました (動かしていません)')
-        if answer.lower() == 's':
-            print('  飛ばしました (前の較正のまま)')
-            return
         if answer:
-            print('  Enter だけ、または s / q を入れてください')
+            print('  Enter だけ、または q を入れてください')
             continue
         ok, message = node.calibrate(mode, ids)
+        if not ok and '値が足りません' in message:
+            # PC の時計が飛ぶと (WSL で約 30 秒ごと)、推定器が貯めた値を捨てる。貯まるのを待ってやり直す
+            print('  IMU の値が貯まるのを待っています。そのまま動かさないでください...')
+            node.spin_for(3.0, check_enter=False)
+            ok, message = node.calibrate(mode, ids)
         print(f"  {'較正しました' if ok else '較正できませんでした'}: {message}")
         if ok:
             return
@@ -210,9 +213,9 @@ def calibrate_pair(node, back, front, args):
             [f'{names} を水平な所に置く', 'そのまま 2 秒以上、動かさずに待つ'],
             CalibrateImu.Request.LEVEL, ids)
     calibrate_step(
-        node, '1/2: f 面を下に傾けて較正',
-        [f'{names} を、f 面が下を向くように 10〜80 度 (30 度くらい) 傾ける。2 台とも同じ向きに', still],
-        CalibrateImu.Request.FRONT_DOWN, ids)
+        node, '1/2: b 面を下に傾けて較正',
+        [f'{names} を、b 面 (奥側) が下がるように 10〜80 度 (30 度くらい) 傾ける', still],
+        CalibrateImu.Request.BACK_DOWN, ids)
     calibrate_step(
         node, '2/2: 水平で較正 → ※ この Enter のあと、すぐに動き始めます',
         [f'奥 ID{back} を水平に固定し、その f 面に手前 ID{front} を揃った位置で付ける',
@@ -362,8 +365,6 @@ def main():
     parser.add_argument('--no-ir-check', action='store_true',
                         help='始める前に、奥の f 面に手前がいることを赤外線で確かめない')
     parser.add_argument('--dry-run', action='store_true', help='較正も動作もせず、今の傾きだけ測る')
-    parser.add_argument('--no-calib', action='store_true',
-                        help='較正の手順を出さず、前の較正のまますぐに動かす')
     parser.add_argument('--wait', type=float, default=10.0,
                         help='モジュールがオンラインになるのを待つ上限 [s] (既定: 10)')
     add_stall_arguments(parser)
@@ -410,7 +411,7 @@ def main():
             last, pair = pair, None
             trial += 1
             try:
-                if not args.dry_run and not args.no_calib:
+                if not args.dry_run:
                     check_online(node, *last, args)
                     calibrate_pair(node, *last, args)
                 node.set_running(True)
