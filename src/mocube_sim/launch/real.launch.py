@@ -30,7 +30,7 @@ import os
 import signal
 import sys
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -42,6 +42,7 @@ from launch.actions import (
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from mocube_bridge.device_registry import DeviceRegistry, workspace_device_file
 from mocube_bridge.log_title import discard, find_log_file, rename_with_title, wants_discard
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from rclpy.logging import get_logging_directory
@@ -55,6 +56,17 @@ RECORD_TOPICS = [
     '/tf',
     '/rosout',
 ]
+
+
+def _imu_topics():
+    """台帳にある全モジュールの IMU のトピック (まだ出ていないトピックは、出たときに記録が始まる)."""
+    path = workspace_device_file(get_package_prefix('mocube_bridge'))
+    if not os.path.exists(path):
+        return []
+    registry = DeviceRegistry(path, timeout=0.0)
+    registry.load()
+    return [f'/mocube_{device.id}/imu/{name}'
+            for device in registry.devices.values() for name in ('data_raw', 'data')]
 
 
 def _is_true(context, name):
@@ -132,7 +144,8 @@ def _setup(context, nodes):
             LogInfo(msg=f'rosbag に記録します: {bag}'),
             # 止めたあと .mcap を移すので、SIGTERM までの猶予を長めにとる
             ExecuteProcess(
-                cmd=['ros2', 'run', 'mocube_sim', 'bag_recorder', bag, *RECORD_TOPICS],
+                cmd=['ros2', 'run', 'mocube_sim', 'bag_recorder', bag, *RECORD_TOPICS,
+                     *_imu_topics()],
                 output='screen', sigterm_timeout='20'),
         ]
     # ros2 launch のプロセスが終わるとき (全部のプロセスが止まったあと) に呼ばれる
