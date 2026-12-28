@@ -22,8 +22,8 @@
 #            ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN
 #            原点に固定するモジュールは $ORIGIN_ID (既定は ID1 で、計画の ID1 と同じ。ほかの ID にすると、sim では計画の ID1 をその ID に付け替えて置く)。
 #            ペインで export ORIGIN_ID=... し直してから launch すれば、セッションを作り直さずに変えられる
-#            launch を起動して RViz が開いてから、右上を実行する。draw_plan は 1 回描くごとに終わるので、続けて描くときは
-#            もう一度実行する (今の形から始まる)。始めの形に戻すときは launch から起動し直す
+#            launch を起動して RViz が開いてから、右上を実行する。draw_plan の画面は閉じるまで開いたままで、
+#            実行が終わるたびに今の形から続けて描ける (real も同じ)。始めの形に戻すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
 #   memo   : 落書き用
@@ -87,7 +87,7 @@ tmux send-keys -t "$SIM_MAIN" \
     'ros2 launch mocube_sim demo.launch.py plan_file:=$PLAN ir_range:=0.02 run_plan:=false origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$SIM_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$SIM_PLAN_PANE" \
-    'ros2 run mocube_planner draw_plan --initial live --no-launch'
+    'ros2 run mocube_planner draw_plan --initial live'
 tmux send-keys -t "$SIM_ECHO" 'ros2 topic echo /sim/true_states'
 tmux send-keys -t "$SIM_PLOT" \
     "ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml"
