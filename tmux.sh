@@ -11,15 +11,19 @@
 #            左上 = device_manager・state_estimator・move_server・estimate_viz・RViz の launch
 #                   (PlotJuggler は開かないので右下で自分で開く)。Ctrl+C で止めるとタイトルを聞かれ、
 #                   rosbag と device_manager のログの名前につく。rosbag は ~/.ros/mocube/bags/[<タイトル>_]<日時>.mcap /
-#            左下 = colcon build / 右上 = plan_executor / 右中 = servo_teleop /
+#            左下 = colcon build / 右上 = draw_plan (絵を描くと、今の形から似た形への計画を作って実行する) /
+#            右中 = servo_teleop /
 #            右下 (小) = PlotJuggler (mocube_sim/plotjuggler/mocube.xml のレイアウトで /modules をライブで見る)
 #   sim    : 実機なしのシミュレータ (ROS_DOMAIN_ID=77 で実機と分ける)
 #            左上 = module_sim・state_estimator・move_server・RViz の launch / 左下 = colcon build /
-#            右上 = plan_executor / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
-#            計画は $PLAN (既定は cat_to_dog: 猫から犬へ。5 台、4 手。計画の ID1 は猫の左下。real window も同じ計画。逆は dog_to_cat)。
+#            右上 = draw_plan (左上のシミュレータで実行する) / 右中 = 本当の位置 (/sim/true_states) の echo / 右下 (小) = PlotJuggler。
+#            始めの形は $PLAN の計画の初期形状 (既定は cat_to_dog の猫。計画の ID1 は猫の左下。犬から始めるなら dog_to_cat)。
+#            決まった計画を実行したいときは、real も sim も、右上で
+#            ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN
 #            原点に固定するモジュールは $ORIGIN_ID (既定は ID1 で、計画の ID1 と同じ。ほかの ID にすると、sim では計画の ID1 をその ID に付け替えて置く)。
 #            ペインで export ORIGIN_ID=... し直してから launch すれば、セッションを作り直さずに変えられる
-#            launch を起動して RViz が開いてから、右上で計画を実行する。やり直すときは launch から起動し直す
+#            launch を起動して RViz が開いてから、右上を実行する。draw_plan は 1 回描くごとに終わるので、続けて描くときは
+#            もう一度実行する (今の形から始まる)。始めの形に戻すときは launch から起動し直す
 #   pio    : 左上 = 書き込み / 左下 = シリアルモニタ / 右 = ポート確認 (WSL なら usbipd のメモ)
 #            書き込み中はポートを掴めないので、モニタは Ctrl+C で止めてから書き込む
 #   memo   : 落書き用
@@ -64,7 +68,7 @@ done
 tmux send-keys -t "$REAL_MAIN" 'ros2 launch mocube_sim real.launch.py record:=true tilt:=true origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$REAL_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$REAL_PLAN_PANE" \
-    'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
+    'ros2 run mocube_planner draw_plan --initial live'
 tmux send-keys -t "$REAL_TELEOP" "ros2 run mocube_bridge servo_teleop"
 tmux send-keys -t "$REAL_PLOT" \
     "ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml"
@@ -83,7 +87,7 @@ tmux send-keys -t "$SIM_MAIN" \
     'ros2 launch mocube_sim demo.launch.py plan_file:=$PLAN ir_range:=0.02 run_plan:=false origin_id:=$ORIGIN_ID'
 tmux send-keys -t "$SIM_BUILD" "colcon build && source install/setup.bash"
 tmux send-keys -t "$SIM_PLAN_PANE" \
-    'ros2 run mocube_planner plan_executor --ros-args -p plan_file:=$PLAN'
+    'ros2 run mocube_planner draw_plan --initial live --no-launch'
 tmux send-keys -t "$SIM_ECHO" 'ros2 topic echo /sim/true_states'
 tmux send-keys -t "$SIM_PLOT" \
     "ros2 run mocube_sim plotjuggler_live src/mocube_sim/plotjuggler/mocube.xml"
