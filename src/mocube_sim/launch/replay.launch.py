@@ -55,7 +55,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'plotjuggler', default_value='true', description='PlotJuggler を起動するか'),
 
-        Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_config]),
+        Node(package='mocube_sim', executable='rviz_window', arguments=[rviz_config]),
         Node(package='mocube_sim', executable='log_overlay'),
         OpaqueFunction(function=_plotjuggler, kwargs={'layout': plotjuggler_layout}),
         TimerAction(

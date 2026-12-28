@@ -61,7 +61,7 @@ def generate_launch_description():
             parameters=[{'origin_id': LaunchConfiguration('origin_id')}]),
         Node(package='mocube_executor', executable='move_server', output='screen'),
         Node(
-            package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
+            package='mocube_sim', executable='rviz_window', arguments=[rviz_config],
             condition=IfCondition(LaunchConfiguration('rviz'))),
         TimerAction(
             period=LaunchConfiguration('plan_delay'),

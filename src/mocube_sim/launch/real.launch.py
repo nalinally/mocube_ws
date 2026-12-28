@@ -177,7 +177,7 @@ def generate_launch_description():
                 'tilt': LaunchConfiguration('tilt'),
             }]),
         Node(
-            package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
+            package='mocube_sim', executable='rviz_window', arguments=[rviz_config],
             condition=IfCondition(LaunchConfiguration('rviz'))),
         Node(
             package='mocube_sim', executable='log_overlay',

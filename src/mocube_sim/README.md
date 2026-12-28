@@ -131,6 +131,10 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `bag_dir` | `~/.ros/mocube/bags` | rosbag を置くディレクトリ。この直下に `<年月日_時分秒>.mcap` を置く |
 | `title` | 空 | rosbag と `device_manager` のログの名前につけるタイトル。空なら終了時に聞く |
 
+RViz は、前回のウィンドウの位置と大きさで開きます (`demo`・`real`・`replay` とも。`rviz_window` が `rviz2` を起動し、
+位置を `~/.ros/mocube/rviz/<設定の名前>_window.json` に覚えます。既定に戻すならこのファイルを消す)。前回のモニターが無いときは大きさだけを使います。
+RViz で保存した表示の変更は次の起動で消えるので、残すなら `rviz/*.rviz` を直してください。
+
 RViz の表示 (`rviz/mocube_real.rviz`):
 
 | 表示 | 意味 |
