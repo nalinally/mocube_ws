@@ -43,6 +43,7 @@ from launch.actions import (
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from mocube_bridge.device_registry import DeviceRegistry, workspace_device_file
 from mocube_bridge.log_title import discard, find_log_file, rename_with_title, wants_discard
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
@@ -157,6 +158,8 @@ def _setup(context, nodes):
 
 def generate_launch_description():
     plan_file = LaunchConfiguration('plan_file')
+    # 1 のように整数で渡しても float のパラメータになるようにする
+    up_speed_ratio = ParameterValue(LaunchConfiguration('up_speed_ratio'), value_type=float)
     share = get_package_share_directory('mocube_sim')
     rviz_config = os.path.join(share, 'rviz', 'mocube_real.rviz')
     plotjuggler_layout = os.path.join(share, 'plotjuggler', 'mocube.xml')
@@ -168,8 +171,11 @@ def generate_launch_description():
                 'initial_positions_file': LaunchConfiguration('initial_positions_file'),
                 'speed_gain_mm': LaunchConfiguration('speed_gain_mm'),
                 'origin_id': LaunchConfiguration('origin_id'),
+                'up_speed_ratio': up_speed_ratio,
             }]),
-        Node(package='mocube_executor', executable='move_server', output='screen'),
+        Node(
+            package='mocube_executor', executable='move_server', output='screen',
+            parameters=[{'up_speed_ratio': up_speed_ratio}]),
         Node(
             package='mocube_sim', executable='estimate_viz', output='screen',
             parameters=[{
@@ -210,6 +216,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'speed_gain_mm', default_value='2.5705',
             description='state_estimator の速度係数 [mm/s/deg]'),
+        DeclareLaunchArgument(
+            'up_speed_ratio', default_value='0.855',
+            description='上向きに動かすときの、本当の速さ / 指令どおりの速さ (1.0 なら補正しない)'),
         DeclareLaunchArgument('rviz', default_value='true', description='RViz を起動するか'),
         DeclareLaunchArgument(
             'origin_id', default_value=str(DEFAULT_ORIGIN_ID),

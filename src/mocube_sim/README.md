@@ -33,8 +33,8 @@ ros2 run mocube_sim module_sim --ros-args -p layout_file:=plan.json
 ```bash
 export ROS_DOMAIN_ID=77   # 全ターミナルで同じ値
 ros2 run mocube_sim module_sim --ros-args -p layout_file:=plan.json
-ros2 run mocube_estimator state_estimator
-ros2 run mocube_executor move_server
+ros2 run mocube_estimator state_estimator --ros-args -p up_speed_ratio:=1.0  # シミュレータでは荷重で遅くならない
+ros2 run mocube_executor move_server --ros-args -p up_speed_ratio:=1.0
 ros2 run mocube_planner plan_executor --ros-args -p plan_file:=plan.json
 ```
 
@@ -123,6 +123,7 @@ Ctrl+C で全部が止まったあと、端末でタイトルを聞き、rosbag 
 | `plan_delay` | 5.0 | `plan_executor` を起動するまでの時間 [s] |
 | `initial_positions_file` | 空 | `state_estimator` の初期配置 (YAML)。空なら赤外線で見えた順に置く |
 | `speed_gain_mm` | 2.5705 | `state_estimator` の速度係数 [mm/s/deg] |
+| `up_speed_ratio` | 0.855 | 上向きに動かすときの、本当の速さ / 指令どおりの速さ。`move_server` は上向きの指令をこれで割り、`state_estimator` は上向きの速さにこれを掛ける。1.0 なら補正しない |
 | `rviz` | true | RViz を起動するか |
 | `tilt` | false | RViz の立方体を IMU の傾きで傾けるか |
 | `current_limit` | 10 | 全サーボの電流制限 1..63 (1 ≒ 0.1 A、10 ≒ 1.0 A)。`device_manager` の同名パラメータに渡す。0 ならファームの起動時の値のまま。動かしている間は `ros2 param set /device_manager current_limit <値>` で変えられる |

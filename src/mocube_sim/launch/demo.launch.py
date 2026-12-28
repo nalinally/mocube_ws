@@ -58,8 +58,13 @@ def generate_launch_description():
             }]),
         Node(
             package='mocube_estimator', executable='state_estimator', output='screen',
-            parameters=[{'origin_id': LaunchConfiguration('origin_id')}]),
-        Node(package='mocube_executor', executable='move_server', output='screen'),
+            parameters=[{
+                'origin_id': LaunchConfiguration('origin_id'),
+                'up_speed_ratio': 1.0,  # シミュレータでは荷重で遅くならない
+            }]),
+        Node(
+            package='mocube_executor', executable='move_server', output='screen',
+            parameters=[{'up_speed_ratio': 1.0}]),
         Node(
             package='mocube_sim', executable='rviz_window', arguments=[rviz_config],
             condition=IfCondition(LaunchConfiguration('rviz'))),
