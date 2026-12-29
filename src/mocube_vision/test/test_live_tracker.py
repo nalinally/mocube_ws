@@ -45,6 +45,19 @@ def test_finds_modules_and_gives_ids():
         assert (poses[i].u, poses[i].v) == pytest.approx((u, v), abs=0.01)
 
 
+def test_starts_with_the_origin_module_on_top():
+    # 推定の座標では、ID1 (原点) より下の台が z < 0 にいる
+    tracker = LiveTracker(EDGE, log=lambda _: None)
+    cells = {i: (u - 2, v - 2) for i, (u, v) in CELLS.items()}
+    tracker.set_states(states(cells))
+    image = draw([(*c, 0.0) for c in CELLS.values()])
+    for t in (0.0, 1.0, 1.1, 1.2):
+        poses = tracker.process(t, image)
+    assert set(poses) == set(cells)
+    for i, cell in cells.items():
+        assert (poses[i].u, poses[i].v) == pytest.approx(cell, abs=0.01)
+
+
 def test_follows_a_moving_module_and_updates_its_home():
     tracker, poses = started()
     first = poses[5].u
