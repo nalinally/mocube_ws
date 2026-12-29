@@ -26,6 +26,8 @@ n / no (大文字小文字は問わない) と答えたら、全部消して残�
   - device_manager のログ: ~/.ros/log/<タイトル>_python3_<pid>_<時刻>.log
   - カメラ: <video_dir>/<タイトル>_<年月日_時分秒>.mkv と .csv (各コマの時刻)
   - 画面録画: <video_dir>/<タイトル>_<年月日_時分秒>_PC.mkv と .csv
+動画はそのあと裏で圧縮して Drive の 09_写真_動画 に置き、上がったのを確かめてから元の映像を消す
+(archive:=false でやめる)。
 
 記録した rosbag は replay.launch.py で RViz に流して見られる。PlotJuggler でも .mcap を直接開ける。
 """
@@ -34,6 +36,7 @@ import atexit
 from datetime import datetime
 import os
 import signal
+import subprocess
 import sys
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
@@ -52,6 +55,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from mocube_bridge.device_registry import DeviceRegistry, workspace_device_file
 from mocube_bridge.log_title import discard, find_log_file, rename_with_title, wants_discard
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
+from mocube_vision.archive import LOG as ARCHIVE_LOG, reserve
 from rclpy.logging import get_logging_directory
 
 # 記録するトピック。replay.launch.py で推定の結果を見るのに要るもの + 推定の入力
@@ -95,7 +99,20 @@ def _ask_title(paths):
         signal.signal(signal.SIGINT, previous)
 
 
-def _name_at_exit(title, bag, device_manager, videos=()):
+def _start_archive(paths):
+    """動画を圧縮して Drive に置く archive を、この端末が閉じても続くように裏で起動する."""
+    videos = [path for path in paths if path.endswith('.mkv')]
+    if not videos:
+        return
+    for video in videos:
+        reserve(video)
+    with open(ARCHIVE_LOG, 'a') as log:
+        subprocess.Popen(['ros2', 'run', 'mocube_vision', 'archive'], stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=log, start_new_session=True)
+    print(f'動画は裏で圧縮して Drive に置きます。経過: {ARCHIVE_LOG}')
+
+
+def _name_at_exit(title, bag, device_manager, videos=(), archive=False):
     """
     終了時 (atexit)、launch が全部止まったあとで rosbag・動画・device_manager のログにタイトルをつける.
 
@@ -127,7 +144,9 @@ def _name_at_exit(title, bag, device_manager, videos=()):
                 continue
             print(f'消しました: {path}')
         return
+    named = []
     for path in paths:
+        named.append(path)
         try:
             new_path = rename_with_title(path, title)
         except OSError as e:
@@ -135,6 +154,9 @@ def _name_at_exit(title, bag, device_manager, videos=()):
             continue
         if new_path is not None:
             print(new_path)
+            named[-1] = new_path
+    if archive:
+        _start_archive(named)
 
 
 def _setup(context, nodes):
@@ -173,7 +195,7 @@ def _setup(context, nodes):
     # ros2 launch のプロセスが終わるとき (全部のプロセスが止まったあと) に呼ばれる
     atexit.register(
         _name_at_exit, LaunchConfiguration('title').perform(context), bag, device_manager,
-        videos)
+        videos, _is_true(context, 'archive'))
     return actions + nodes
 
 
@@ -269,6 +291,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'screen', default_value='true',
             description='record:=true のとき、Windows の画面全体も録画するか'),
+        DeclareLaunchArgument(
+            'archive', default_value='true',
+            description='終了後に、動画を圧縮して Drive に置き、確かめてから元の映像を消すか'),
         DeclareLaunchArgument(
             'video_dir', default_value='/mnt/c/Users/obama/Videos/mocube',
             description='動画を置く Windows のフォルダ'),

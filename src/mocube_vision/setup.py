@@ -27,6 +27,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'archive = mocube_vision.archive:main',
             'camera = mocube_vision.camera:main',
             'screen_recorder = mocube_vision.screen_recorder:main',
             'video_player = mocube_vision.video_player:main',

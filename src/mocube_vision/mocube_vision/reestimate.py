@@ -57,7 +57,7 @@ def reestimate(messages, up_speed_ratio=0.855, origin_id=DEFAULT_ORIGIN_ID, on_s
     for t, kind, msg in messages:
         while now is not None and now < t:
             step = min(STEP_S, t - now)
-            estimator.step(step)
+            estimator.step(step, now + step)
             if on_step:
                 on_step(estimator, now, now + step)
             now += step

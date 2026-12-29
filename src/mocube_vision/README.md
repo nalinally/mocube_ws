@@ -1,7 +1,7 @@
 # mocube_vision
 
 カメラの画像から、モジュールが 1 マスのうちどこまで進んだかを測ります。今は撮った動画に使います
-(カメラの映像をその場で測ることと、`mocube_estimator` への受け渡しはまだできません)。
+(カメラの映像をその場で測ることはまだできません。`mocube_estimator` は `/vision/positions` を受けられます)。
 
 ## 測り方
 
@@ -49,6 +49,9 @@ ros2 launch mocube_sim replay.launch.py bag:=<rosbag.mcap>                 # 同
 ros2 launch mocube_sim replay.launch.py bag:=<rosbag.mcap> reestimate:=true  # 推定もやり直す
 ros2 run mocube_vision reestimate <rosbag.mcap>...                         # 画面を出さずに推定をやり直して比べる
 ```
+
+動画は終了後に裏で圧縮し (`archive`)、Drive の `09_写真_動画/mocube(ラッピニ)` に置く。上がったのを確かめてから
+元の映像を消す。経過は `~/.ros/mocube/archive.log`。`archive:=false` でやめる。
 
 `replay.launch.py` の `up_speed_ratio` は 0.855 が既定なので、記録したときに変えていたら同じ値を渡す。
 

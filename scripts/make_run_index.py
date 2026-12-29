@@ -12,6 +12,8 @@ HTML はブラウザで開く。動画をその場で再生でき、起きたこ
 無いときに見出しだけ作る。ログの日時は、rosbag の名前の 20261228_190858 の部分。
 
 対応のさせ方:
+  real.launch.py で録った動画は、rosbag と同じ日時が名前に入っているので、それで対応させる。
+  始まりの時刻は、動画と同じ名前の .csv (コマの時刻) から読む。ほかの動画は次のようにする。
   スマホの動画 (HEVC) に入っている時刻は撮り終わり、画面録画 (H.264) は撮り始めなので、そこから
   撮っていた区間を出し、いちばん短い rosbag で半分以上重なるものに対応させる。
   時刻のない画面録画 (前に切り出した _PC.mp4) は、同じ題名の動画に対応させ、最初の手の 1 秒前から
@@ -162,6 +164,16 @@ def match(info, runs):
     return min(found, key=lambda r: r['end'] - r['start'], default=None)
 
 
+def recorded_start(path):
+    """real.launch.py で録った動画の始まりの時刻. 横の .csv から読む. なければ None."""
+    try:
+        with open(path.with_suffix('.csv'), encoding='utf-8') as f:
+            row = next(csv.DictReader(f))
+        return datetime.fromtimestamp(float(row['unix_time']) - float(row.get('video_time', 0)))
+    except (OSError, StopIteration, KeyError, ValueError):
+        return None
+
+
 def attach_media(runs, folder, captures):
     """動画と画面録画を runs に対応させ、対応しなかったものを返す."""
     files = [p for p in sorted(folder.rglob('*')) if p.suffix.lower() in ('.mp4', '.mov')]
@@ -172,8 +184,15 @@ def attach_media(runs, folder, captures):
     media = [{'path': p, 'capture': p.stem.endswith('_PC') or p.parent == captures, **i}
              for p, i in zip(files, infos)]
     owner, left = {}, []
+    stamps = {run['stamp']: run for run in runs}
     for item in sorted(media, key=lambda m: m['start'] is None):  # 時刻のあるものを先に決める
-        run = match(item, runs)
+        stamp = STAMP.search(item['path'].name)
+        run = stamps.get(stamp[0]) if stamp else None
+        started = recorded_start(item['path']) if run else None
+        if started:
+            item['start'] = started
+        else:
+            run = match(item, runs)
         if run is None and item['capture'] and item['start'] is None:
             run = owner.get(item['path'].stem.removesuffix('_PC'))
             moves = run and [e for e in run['events'] if re.match(r'\d+/\d+: ', e[3])]
