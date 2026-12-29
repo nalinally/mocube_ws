@@ -4,9 +4,11 @@
   ros2 run mocube_vision track_video <場面.yaml> <動画> <出力.csv>
 
 場面の YAML は scenes/ の例を参照。時刻は動画の中の時刻 [s] (コマの番号からは計算しない)。
+camera ノードで撮った動画では、同じ名前の .csv にある、届いた時刻 (最初のコマを 0 とする) を使う。
 """
 
 import csv
+import os
 import sys
 
 import cv2
@@ -14,16 +16,42 @@ from mocube_vision.face_tracker import calibrate, FaceTracker, remove_common_mot
 import yaml
 
 
+def arrival_times(path):
+    """Camera ノードが動画の横に置いた .csv の時刻 (最初のコマを 0 とする). 無ければ None."""
+    times = os.path.splitext(path)[0] + '.csv'
+    if not os.path.exists(times):
+        return None
+    with open(times, encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        if 'unix_time' not in (reader.fieldnames or []):
+            return None
+        stamps = [float(r['unix_time']) for r in reader]
+    return [t - stamps[0] for t in stamps]
+
+
 def frames(path, start, end, rotate180=False):
     """(時刻 [s], 白黒の画像) を start から end まで順に返す."""
     video = cv2.VideoCapture(path)
     if not video.isOpened():
         raise OSError(f'動画を開けません: {path}')
-    video.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    stamps = arrival_times(path)
+    if stamps is None:
+        video.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    index = -1
     last = -1.0
     while True:
+        index += 1
+        if stamps is not None and index < len(stamps) and stamps[index] < start:
+            # 初めから順に読み飛ばす (コマの番号と .csv の行をずらさないため)
+            if not video.grab():
+                return
+            continue
         ok, image = video.read()
         t = video.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+        if stamps is not None:
+            if index >= len(stamps):
+                return
+            t = stamps[index]
         # 動画の最後のコマは時刻が 0 で返ることがある
         if not ok or t > end or t <= last:
             return

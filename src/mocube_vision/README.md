@@ -1,7 +1,7 @@
 # mocube_vision
 
 カメラの画像から、モジュールが 1 マスのうちどこまで進んだかを測ります。今は撮った動画に使います
-(カメラから直接読むノードと、`mocube_estimator` への受け渡しはまだありません)。
+(カメラの映像をその場で測ることと、`mocube_estimator` への受け渡しはまだできません)。
 
 ## 測り方
 
@@ -20,6 +20,22 @@ ros2 run mocube_vision compare_bag <出力.csv> <rosbag.mcap> <動いた ID> <�
 
 場面の YAML (`scenes/`) に、測る範囲の時刻、動くモジュールの ID、各モジュールの格子点と左の小窓のだいたいの画素
 (天地を直した画像で) を書きます。`compare_bag` は `/module_states` の推定と並べ、速さが指令どおりの何倍だったかも出します。
+
+## カメラ
+
+Windows につないだ USB カメラの映像を WSL から取り込みます。Ctrl+C で止めます。
+
+```bash
+ros2 run mocube_vision camera --ros-args -p title:=試験の名前
+```
+
+- `C:\Users\obama\Videos\mocube` に、映像 (`.mkv`) と、各コマが届いた時刻 (`.csv`、rosbag と同じ時計) を置く。
+  カメラから届くまでの遅れは引いていない。
+- 4K は 1 分で約 1.2 GB。`-p size:=1920x1080` なら約 0.4 GB。
+- 確認用に縮めた映像を `/camera/image/compressed` に出す。
+- ほかのアプリがカメラを使っている間は取り込めない。
+- Windows 版の ffmpeg を `C:\Users\obama\AppData\Local\mocube\ffmpeg.exe` に置いておく
+  (PyPI の `imageio-ffmpeg` の win_amd64 の wheel に入っている exe の名前を変えたもの)。別の場所なら `-p ffmpeg:=...`。
 
 ## 限界
 
