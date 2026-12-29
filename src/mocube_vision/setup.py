@@ -31,6 +31,7 @@ setup(
             'archive = mocube_vision.archive:main',
             'camera = mocube_vision.camera:main',
             'screen_recorder = mocube_vision.screen_recorder:main',
+            'undistort = mocube_vision.undistort:main',
             'video_player = mocube_vision.video_player:main',
             'reestimate = mocube_vision.reestimate:main',
             'track_video = mocube_vision.track_video:main',

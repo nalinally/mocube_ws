@@ -55,6 +55,17 @@ ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだ�
 - Windows 版の ffmpeg を `C:\Users\obama\AppData\Local\mocube\ffmpeg.exe` に置いておく
   (PyPI の `imageio-ffmpeg` の win_amd64 の wheel に入っている exe の名前を変えたもの)。別の場所なら `-p ffmpeg:=...`。
 
+## スライド用に歪みを直す
+
+カメラの映像は、レンズのせいで外側ほどふくらんで写ります。`undistort` で、まっすぐな物がまっすぐに見える動画を作れます。
+
+```bash
+ros2 run mocube_vision undistort 動画.mp4 [-o フォルダ] [--width 3840]   # 静止画 (.png, .jpg) も可
+```
+
+元のファイルは変えず、`…_歪み補正.mp4` (1920x1080、H.264) を作ります。係数は今の 4K カメラのもの (`undistort.py`)。
+位置の測定 (`measure`) は、直す前の映像で行います。
+
 ## 試験の録画と再生
 
 ```bash
