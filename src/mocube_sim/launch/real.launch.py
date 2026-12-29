@@ -218,11 +218,12 @@ def _setup(context, nodes):
         ]
         stem = os.path.join(LaunchConfiguration('video_dir').perform(context), name)
         if _is_true(context, 'video'):
-            videos += [stem + '.mkv', stem + '.csv']
+            videos += [stem + '.mkv', stem + '.csv', stem + '.wav']
             actions.append(Node(
                 package='mocube_vision', executable='camera', output='screen',
                 sigterm_timeout='20', parameters=[{
-                    'output': stem, 'measure': _is_true(context, 'measure')}]))
+                    'output': stem, 'measure': _is_true(context, 'measure'),
+                    'audio': _is_true(context, 'audio')}]))
         if _is_true(context, 'screen'):
             videos += [stem + '_PC.mkv', stem + '_PC.csv']
             actions.append(ExecuteProcess(
@@ -327,6 +328,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'measure', default_value='true',
             description='カメラの映像で位置をその場で測り、推定に使うか (video:=true のとき)'),
+        DeclareLaunchArgument(
+            'audio', default_value='true',
+            description='カメラの録画に、カメラのマイクの音も入れるか'),
         DeclareLaunchArgument(
             'screen', default_value='true',
             description='record:=true のとき、Windows の全モニターも 1 本の動画に録画するか'),

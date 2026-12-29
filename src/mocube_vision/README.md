@@ -48,6 +48,9 @@ ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだ�
 - `C:\Users\obama\Videos\mocube` に、映像 (`.mkv`) と、各コマが届いた時刻 (`.csv`、rosbag と同じ時計) を置く。
   カメラから届くまでの遅れは引いていない。
 - 4K は 1 分で約 1.2 GB。`-p size:=1920x1080` なら約 0.4 GB。
+- 音も、カメラについているマイクで録り、横の `.wav` に置く。`archive` が圧縮するときに動画に入れる。
+  `-p audio:=false` で録らない。別のマイクは `-p microphone:=名前の一部`。マイクが使えなければ映像だけ残す。
+  映像と同じ ffmpeg で録ると映像が毎秒 6 コマほどに落ちるので、別に録っている。画面録画には音は入らない。
 - ウィンドウの左上に、保存中 (REC) か見るだけ (LIVE) か、経過時間、1 秒あたりのコマ数が出る。
   × で閉じると、映すのだけをやめて保存は続ける。`-p view:=false` でウィンドウを出さない。
 - 確認用に縮めた映像を `/camera/image/compressed` に出す。
@@ -64,6 +67,7 @@ ros2 run mocube_vision undistort 動画.mp4 [-o フォルダ] [--width 3840]   #
 ```
 
 元のファイルは変えず、`…_歪み補正.mp4` (1920x1080、H.264) を作ります。係数は今の 4K カメラのもの (`undistort.py`)。
+会話が入らないように音は消します。残すときは `--audio` をつけます。
 位置の測定 (`measure`) は、直す前の映像で行います。
 
 ## 試験の録画と再生

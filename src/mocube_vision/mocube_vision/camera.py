@@ -5,9 +5,11 @@ camera: Windows につないだ USB カメラの映像を、WSL から取り込�
   ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだけ (保存しない)
 
 Windows の ffmpeg.exe を WSL から起動し、カメラの JPEG をそのまま (画質を落とさず) 受け取る。
-保存先 (Windows のフォルダ) に次の 2 つを置く。
-  <title>_<日時>.mkv  カメラの映像
+保存先 (Windows のフォルダ) に次の 3 つを置く。
+  <title>_<日時>.mkv  カメラの映像 (音は入っていない)
   <title>_<日時>.csv  各コマが WSL に届いた時刻 (rosbag と同じ時計の UNIX 時刻 [s])
+  <title>_<日時>.wav  カメラのマイクの音。頭は最初のコマにそろえてある (audio:=false で録らない)
+archive が圧縮するときに、音を映像に合わせて 1 本にする。
 映像の中の時刻は Windows の時計で、WSL と数 % ずれることがある。測るときは .csv の時刻を使う
 (track_video は、動画と同じ名前の .csv があれば自動で使う)。
 /camera/image/compressed には、縮めた映像を preview_hz で出す。元の大きさでは流さない
@@ -34,6 +36,7 @@ import threading
 import time
 
 import cv2
+from mocube_vision.microphone import find_microphone, Microphone
 from mocube_vision.vision_node import VisionPublisher
 import numpy as np
 
@@ -204,19 +207,28 @@ def main(args=None):
     preview_hz = param('preview_hz', 5.0)
     view = param('view', True)
     measure = param('measure', False)
+    audio = param('audio', True)
+    microphone_text = param('microphone', 'Spedal 4K')
     log = node.get_logger()
     if not os.path.exists(ffmpeg):
         log.error(f'{ffmpeg} がありません。README の「カメラ」のとおりに置いてください')
         return 1
     try:
-        name = find_camera(list_devices(ffmpeg), text)
-        video = None
+        listing = list_devices(ffmpeg)
+        name = find_camera(listing, text)
+        video = microphone = None
         if record:
             title = f'{re.sub(r"[^0-9A-Za-z_ぁ-んァ-ヶー一-龠-]", "_", title)}_'
             title += f'{datetime.datetime.now():%Y%m%d_%H%M%S}'
             stem = output or os.path.join(folder, title)
             video = windows_path(stem + '.mkv')
             os.makedirs(os.path.dirname(stem), exist_ok=True)
+            if audio:
+                found = find_microphone(listing, microphone_text)
+                if found:
+                    microphone = Microphone(ffmpeg, found)
+                else:
+                    log.warning(f'マイク "{microphone_text}" が見つからないので、音なしで録ります')
     except (LookupError, ValueError) as e:
         log.error(str(e))
         return 1
@@ -268,7 +280,8 @@ def main(args=None):
                     continue
                 if len(times) == 1:
                     log.info(f'"{name.strip()}" {size} の取り込みを始めました'
-                             + (f'。保存先: {video}' if video else ' (保存なし)'))
+                             + (f'。保存先: {video}' if video else ' (保存なし)')
+                             + ('。音も録ります' if microphone else ''))
                 if vision:
                     vision.put(now, data, steady)
                 ready = steady - steady_times[0] >= ready_after
@@ -304,6 +317,10 @@ def main(args=None):
         process.kill()  # カメラが止まって 1 コマも来ないとき
         thread.join()
     process.wait()
+    if microphone and not times:
+        microphone.close()
+    elif microphone and not microphone.save(stem + '.wav', steady_times[0], steady_times[-1]):
+        log.warning('マイクから音が来ませんでした。映像だけ残します')
     if video and times:
         with open(stem + '.csv', 'w', encoding='utf-8', newline='') as f:
             writer = csv.writer(f)

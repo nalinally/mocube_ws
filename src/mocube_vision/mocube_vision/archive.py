@@ -73,14 +73,23 @@ def frame_count(video):
 
 
 def compress(video, output):
-    """カメラの映像は HEVC にし、すでに圧縮してある画面録画は入れ物だけ .mp4 に変える."""
+    """
+    カメラの映像は HEVC にして、横に .wav があればその音を入れる.
+
+    すでに圧縮してある画面録画は、入れ物だけ .mp4 に変える。
+    """
     if video.endswith('_PC.mkv'):
         codec = ['-c', 'copy']
     else:
         codec = ['-fps_mode', 'passthrough', '-vf', 'format=nv12', '-c:v', 'hevc_qsv',
                  '-global_quality', '22', '-tag:v', 'hvc1']
+    sound = os.path.splitext(video)[0] + '.wav'
+    extra, mix = [], []
+    if os.path.exists(sound):
+        extra = ['-i', windows_path(sound)]
+        mix = ['-map', '1:a', '-c:a', 'aac', '-b:a', '160k']
     subprocess.run(
-        [FFMPEG, *QUIET, '-i', windows_path(video), '-map', '0:v', *codec,
+        [FFMPEG, *QUIET, '-i', windows_path(video), *extra, '-map', '0:v', *mix, *codec,
          '-movflags', '+faststart', '-y', windows_path(output)],
         check=True, stdin=subprocess.DEVNULL, cwd='/mnt/c')
 
@@ -142,8 +151,9 @@ def archive(video, folder, log=print):
     log(f'Drive に置きました。上がるのを待ちます: {copies[0]}')
     wait_uploaded(copies)
     before, after = os.path.getsize(video), os.path.getsize(output)
-    for path in (video, output, times):
-        os.remove(path)
+    for path in (video, output, times, stem + '.wav'):
+        if os.path.exists(path):
+            os.remove(path)
     log(f'終わりました ({before / 1e6:.0f} MB -> {after / 1e6:.0f} MB): {copies[0]}')
 
 

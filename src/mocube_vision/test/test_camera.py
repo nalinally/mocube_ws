@@ -2,6 +2,7 @@ import io
 
 import cv2
 from mocube_vision.camera import find_camera, read_jpegs, Viewer, windows_path
+from mocube_vision.microphone import align, BYTES, find_microphone, RATE
 from mocube_vision.screen_recorder import capture_graph, parse_monitors, progress_seconds
 import numpy as np
 import pytest
@@ -16,6 +17,19 @@ def test_find_camera_keeps_the_trailing_space():
     assert find_camera(LISTING, 'spedal') == 'Spedal 4K Camera '
     with pytest.raises(LookupError):
         find_camera(LISTING, 'マイク')
+
+
+def test_find_microphone():
+    assert find_microphone(LISTING, 'spedal') == 'マイク (Spedal 4K Camera  Mic)'
+    assert find_microphone(LISTING, 'integrated') is None
+
+
+def test_sound_is_cut_and_padded_to_the_video():
+    second = RATE * BYTES
+    data = b'\1' * (3 * second)  # 時刻 10 から 13
+    assert align(data, 10.0, 11.0, 12.5) == b'\1' * (3 * second // 2)
+    assert align(data, 10.0, 9.0, 11.0) == bytes(second) + b'\1' * second
+    assert align(data, 10.0, 12.0, 14.0) == b'\1' * second + bytes(second)
 
 
 def test_read_jpegs_drops_a_cut_off_frame():

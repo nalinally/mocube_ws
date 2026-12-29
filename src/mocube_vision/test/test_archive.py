@@ -19,8 +19,11 @@ def files(tmp_path, monkeypatch):
 
 def test_removes_the_original_only_after_everything_is_checked(files):
     video, drive = files
+    sound = os.path.splitext(video)[0] + '.wav'
+    with open(sound, 'wb') as f:
+        f.write(b'sound')
     archive.archive(video, drive, log=lambda _: None)
-    assert not os.path.exists(video)
+    assert not os.path.exists(video) and not os.path.exists(sound)
     assert sorted(os.listdir(drive)) == ['a_20261229_110000.csv', 'a_20261229_110000.mp4']
 
 

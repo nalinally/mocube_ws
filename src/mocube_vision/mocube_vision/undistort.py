@@ -3,6 +3,7 @@
 
   ros2 run mocube_vision undistort 動画.mp4              # 動画_歪み補正.mp4 を同じフォルダに作る (1920x1080, H.264)
   ros2 run mocube_vision undistort 動画.mp4 --width 3840 # 4K のまま
+  ros2 run mocube_vision undistort 動画.mp4 --audio      # 音も残す (既定では、会話が入らないよう音を消す)
   ros2 run mocube_vision undistort 写真.png              # 静止画
   ros2 run mocube_vision undistort 動画.mp4 -o フォルダ  # 別のフォルダに作る
 
@@ -76,6 +77,7 @@ def main():
     parser.add_argument('files', nargs='+', help='動画か静止画 (/mnt/c/ などの Windows のフォルダにあるもの)')
     parser.add_argument('--width', type=int, default=1920, help='出力の幅 [画素] (既定: %(default)s)')
     parser.add_argument('-o', '--output', help='出力のフォルダ (既定: 元と同じ)')
+    parser.add_argument('--audio', action='store_true', help='音も残す')
     parser.add_argument('--force', action='store_true', help='同じ名前の出力があれば上書きする')
     args = parser.parse_args()
     import cv2
@@ -98,7 +100,9 @@ def main():
         # H.264 の yuv420p にする。HEVC は PowerPoint で再生できないことがある
         codec = (['-vf', chain, '-frames:v', '1', '-update', '1'] if still else
                  ['-fps_mode', 'passthrough', '-vf', chain + ',format=nv12', '-c:v', 'h264_qsv',
-                  '-global_quality', '20', '-an', '-movflags', '+faststart'])
+                  '-global_quality', '20',
+                  *(['-map', '0:v', '-map', '0:a?', '-c:a', 'aac'] if args.audio else ['-an']),
+                  '-movflags', '+faststart'])
         subprocess.run([FFMPEG, *QUIET, '-i', windows_path(path), *codec, '-y',
                         windows_path(output)], check=True, stdin=subprocess.DEVNULL, cwd='/mnt/c')
         print(output)
