@@ -2,7 +2,7 @@
 camera: Windows につないだ USB カメラの映像を、WSL から取り込んで保存する.
 
   ros2 run mocube_vision camera --ros-args -p title:=試験の名前
-  ros2 run mocube_vision camera --ros-args -p record:=false          # 確認用の映像を流すだけ
+  ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだけ (保存しない)
 
 Windows の ffmpeg.exe を WSL から起動し、カメラの JPEG をそのまま (画質を落とさず) 受け取る。
 保存先 (Windows のフォルダ) に次の 2 つを置く。
@@ -11,7 +11,9 @@ Windows の ffmpeg.exe を WSL から起動し、カメラの JPEG をそのま�
 映像の中の時刻は Windows の時計で、WSL と数 % ずれることがある。測るときは .csv の時刻を使う
 (track_video は、動画と同じ名前の .csv があれば自動で使う)。
 /camera/image/compressed には、縮めた映像を preview_hz で出す。元の大きさでは流さない
-(4K は毎秒 20 MB ほどあり、制御の通信の邪魔になるため)。止めるときは Ctrl+C。
+(4K は毎秒 20 MB ほどあり、制御の通信の邪魔になるため)。
+ウィンドウに今の映像を映す (view:=false で出さない)。止めるときは Ctrl+C か、ウィンドウで q。
+ウィンドウを × で閉じたときは、映すのだけをやめて保存は続ける。
 """
 
 import csv
@@ -20,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 import cv2
@@ -79,6 +82,81 @@ def capture_command(ffmpeg, name, size, fps, output=None):
     return command + ['-map', '0:v', '-c', 'copy', '-f', 'mpjpeg', 'pipe:1']
 
 
+class Viewer:
+    """
+    いちばん新しいコマだけをウィンドウに映す.
+
+    取り込みは別のスレッドで動かし、間に合わないコマは飛ばすので、保存と取り込みを待たせない。
+    ウィンドウの処理 (run) はメインのスレッドで呼ぶ。
+    """
+
+    TITLE = 'mocube camera'
+
+    def __init__(self, recording, width=1280):
+        self.shown = 0
+        self._recording = recording
+        self._width = width
+        self._latest = None
+        self._new = threading.Condition()
+
+    def show(self, data, elapsed, rate):
+        with self._new:
+            self._latest = (data, elapsed, rate)
+            self._new.notify()
+
+    def run(self, finished):
+        """取り込みが終わる (finished) か、ウィンドウが閉じられるまで映す. q が押されたら True."""
+        opened = False
+        quit_requested = False
+        while not finished():
+            with self._new:
+                self._new.wait_for(lambda: self._latest, timeout=0.05)
+                latest, self._latest = self._latest, None
+            if latest:
+                image = decode_small(latest[0], self._width)
+                if image is None:
+                    continue
+                if not opened:
+                    cv2.namedWindow(self.TITLE, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+                    height = self._width * image.shape[0] // image.shape[1]
+                    cv2.resizeWindow(self.TITLE, self._width, height)
+                    opened = True
+                draw_status(image, self._recording, *latest[1:])
+                cv2.imshow(self.TITLE, image)
+                self.shown += 1
+            if opened:
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    quit_requested = True
+                    break
+                if cv2.getWindowProperty(self.TITLE, cv2.WND_PROP_VISIBLE) < 1:
+                    break
+        if opened:
+            cv2.destroyAllWindows()
+            cv2.waitKey(1)
+        return quit_requested
+
+
+def decode_small(data, width):
+    """JPEG を、幅が width を下回らない範囲で縮めて復号する (縮めるほど速い)."""
+    data = np.frombuffer(data, np.uint8)
+    image = cv2.imdecode(data, cv2.IMREAD_REDUCED_COLOR_2)
+    if image is not None and image.shape[1] < width:
+        image = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    return image
+
+
+def draw_status(image, recording, elapsed, rate):
+    """左上に、保存中かどうかと、経過時間、1 秒あたりのコマ数を書く."""
+    text = f'{"REC" if recording else "LIVE"} {int(elapsed) // 60:02d}:{int(elapsed) % 60:02d}'
+    text += f'  {rate:.0f} fps'
+    scale = image.shape[1] / 1280
+    place = (int(20 * scale), int(45 * scale))
+    color = (60, 60, 255) if recording else (255, 255, 255)
+    for ink, thick in (((0, 0, 0), 5), (color, 2)):
+        cv2.putText(image, text, place, cv2.FONT_HERSHEY_SIMPLEX, 1.1 * scale, ink,
+                    max(1, int(thick * scale)), cv2.LINE_AA)
+
+
 def main(args=None):
     import rclpy
     from rclpy.node import Node
@@ -96,6 +174,7 @@ def main(args=None):
     folder = param('folder', HOME + '/Videos/mocube')
     record = param('record', True)
     preview_hz = param('preview_hz', 5.0)
+    view = param('view', True)
     log = node.get_logger()
     if not os.path.exists(ffmpeg):
         log.error(f'{ffmpeg} がありません。README の「カメラ」のとおりに置いてください')
@@ -117,39 +196,76 @@ def main(args=None):
     process = subprocess.Popen(
         capture_command(ffmpeg, name, size, fps, video), stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, cwd='/mnt/c', start_new_session=True)
+    viewer = None
+    if view and (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        viewer = Viewer(recording=bool(video))
+    elif view:
+        log.warning('画面が無いので、ウィンドウは出しません')
     times = []
-    next_preview = 0.0
+    stop, finished = threading.Event(), threading.Event()
+
+    def publish_preview(data, now):
+        small = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
+        if small is None or not rclpy.ok():
+            return
+        message = CompressedImage()
+        message.header.stamp.sec = int(now)
+        message.header.stamp.nanosec = int(now % 1 * 1e9)
+        message.header.frame_id = 'camera'
+        message.format = 'jpeg'
+        message.data = cv2.imencode('.jpg', small)[1].tobytes()
+        try:
+            publisher.publish(message)
+        except Exception:  # noqa: B902  Ctrl+C と重なると、確かめた直後に使えなくなることがある
+            if rclpy.ok():
+                raise
+
+    def capture():
+        next_preview = 0.0
+        asked = False
+        try:
+            for data in read_jpegs(process.stdout):
+                now = time.time()
+                times.append(now)
+                if stop.is_set():
+                    # 止まるまでに届いた分も読む (読まないと ffmpeg が書き込みで止まる)
+                    if not asked:
+                        asked = True
+                        process.stdin.write(b'q')
+                        process.stdin.close()
+                    continue
+                if len(times) == 1:
+                    log.info(f'"{name.strip()}" {size} の取り込みを始めました'
+                             + (f'。保存先: {video}' if video else ' (保存なし)'))
+                if viewer:
+                    recent = times[-25:]
+                    rate = (len(recent) - 1) / max(recent[-1] - recent[0], 1e-3)
+                    viewer.show(data, now - times[0], rate)
+                if preview_hz > 0 and now >= next_preview:
+                    next_preview = now + 1.0 / preview_hz
+                    publish_preview(data, now)
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=capture, daemon=True)
+    thread.start()
     stopped_by_user = False
     try:
-        for data in read_jpegs(process.stdout):
-            now = time.time()
-            times.append(now)
-            if len(times) == 1:
-                log.info(f'"{name.strip()}" {size} の取り込みを始めました'
-                         + (f'。保存先: {video}' if video else ' (保存なし)'))
-            if not rclpy.ok():
-                break
-            if preview_hz > 0 and now >= next_preview:
-                next_preview = now + 1.0 / preview_hz
-                small = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
-                if small is not None:
-                    message = CompressedImage()
-                    message.header.stamp.sec = int(now)
-                    message.header.stamp.nanosec = int(now % 1 * 1e9)
-                    message.header.frame_id = 'camera'
-                    message.format = 'jpeg'
-                    message.data = cv2.imencode('.jpg', small)[1].tobytes()
-                    publisher.publish(message)
+        if viewer:
+            try:
+                stopped_by_user = viewer.run(lambda: finished.is_set() or not rclpy.ok())
+            except cv2.error as e:
+                log.error(f'ウィンドウを出せませんでした。取り込みは続けます: {e}')
+        while not stopped_by_user and rclpy.ok() and not finished.wait(0.2):
+            pass
     except KeyboardInterrupt:
         stopped_by_user = True
     stopped_by_user = stopped_by_user or not rclpy.ok()
-    try:
-        process.stdin.write(b'q')
-        process.stdin.close()
-    except OSError:
-        pass
-    # 止まるまでに届いた分も読む (読まないと ffmpeg が書き込みで止まる)
-    times += [time.time() for _ in read_jpegs(process.stdout)]
+    stop.set()
+    thread.join(timeout=10.0)
+    if thread.is_alive():
+        process.kill()  # カメラが止まって 1 コマも来ないとき
+        thread.join()
     process.wait()
     if video and times:
         with open(stem + '.csv', 'w', encoding='utf-8', newline='') as f:
@@ -157,7 +273,8 @@ def main(args=None):
             writer.writerow(['frame', 'unix_time'])
             writer.writerows([i, f'{t:.4f}'] for i, t in enumerate(times))
     rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 0.0
-    print(f'{len(times)} コマ、平均 {rate:.1f} fps' + (f': {video}' if video and times else ''))
+    print(f'{len(times)} コマ、平均 {rate:.1f} fps' + (f': {video}' if video and times else '')
+          + (f' (映したのは {viewer.shown} コマ)' if viewer else ''))
     if not times:
         print('映像が来ませんでした。ほかのアプリがカメラを使っていないか確かめてください',
               file=sys.stderr)

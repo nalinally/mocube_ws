@@ -1,6 +1,8 @@
 import io
 
-from mocube_vision.camera import find_camera, read_jpegs, windows_path
+import cv2
+from mocube_vision.camera import find_camera, read_jpegs, Viewer, windows_path
+import numpy as np
 import pytest
 
 LISTING = """[in#0 @ 0] "Integrated Camera" (video)
@@ -25,3 +27,15 @@ def test_windows_path():
     assert windows_path('/mnt/c/Users/a') == 'C:/Users/a'
     with pytest.raises(ValueError):
         windows_path('/home/a')
+
+
+@pytest.mark.parametrize('key, visible, expected', [(ord('q'), 1, True), (-1, 0, False)])
+def test_q_stops_and_closing_the_window_only_hides_it(monkeypatch, key, visible, expected):
+    for name in ('namedWindow', 'resizeWindow', 'imshow', 'destroyAllWindows'):
+        monkeypatch.setattr(cv2, name, lambda *a: None)
+    monkeypatch.setattr(cv2, 'waitKey', lambda _: key)
+    monkeypatch.setattr(cv2, 'getWindowProperty', lambda *a: visible)
+    viewer = Viewer(recording=True)
+    viewer.show(cv2.imencode('.jpg', np.zeros((90, 160, 3), np.uint8))[1].tobytes(), 0.0, 24.0)
+    assert viewer.run(lambda: False) is expected
+    assert viewer.shown == 1

@@ -23,15 +23,19 @@ ros2 run mocube_vision compare_bag <出力.csv> <rosbag.mcap> <動いた ID> <�
 
 ## カメラ
 
-Windows につないだ USB カメラの映像を WSL から取り込みます。Ctrl+C で止めます。
+Windows につないだ USB カメラの映像を WSL から取り込みます。ウィンドウに今の映像が映ります。
+Ctrl+C か、ウィンドウで q を押すと止まります。
 
 ```bash
-ros2 run mocube_vision camera --ros-args -p title:=試験の名前
+ros2 run mocube_vision camera --ros-args -p title:=試験の名前    # 映しながら保存する
+ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだけ
 ```
 
 - `C:\Users\obama\Videos\mocube` に、映像 (`.mkv`) と、各コマが届いた時刻 (`.csv`、rosbag と同じ時計) を置く。
   カメラから届くまでの遅れは引いていない。
 - 4K は 1 分で約 1.2 GB。`-p size:=1920x1080` なら約 0.4 GB。
+- ウィンドウの左上に、保存中 (REC) か見るだけ (LIVE) か、経過時間、1 秒あたりのコマ数が出る。
+  × で閉じると、映すのだけをやめて保存は続ける。`-p view:=false` でウィンドウを出さない。
 - 確認用に縮めた映像を `/camera/image/compressed` に出す。
 - ほかのアプリがカメラを使っている間は取り込めない。
 - Windows 版の ffmpeg を `C:\Users\obama\AppData\Local\mocube\ffmpeg.exe` に置いておく
