@@ -72,8 +72,11 @@ class ModuleSim(Node):
         layout = load_layout(layout_file, origin_id)
         environment = (load_environment(environment_file) if environment_file
                        else load_environment_from_plan(layout_file))
+        # 世界は飛ばない時計で進め、メッセージには実機と同じ UNIX 時刻 (WSL では飛ぶことがある) を書く
+        self._offset = time.time() - time.monotonic()
+        self._stamps = {}  # (ID, 面) -> (世界の受信時刻, 書いた UNIX 時刻)
         self._world = World(
-            layout, edge_length, speed_gain, time.time(),
+            layout, edge_length, speed_gain, self._now(),
             ir_range=ir_range, contact_tolerance=contact_tolerance,
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
             timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id,
@@ -109,21 +112,30 @@ class ModuleSim(Node):
         self._timer = self.create_timer(publish_period, self._on_timer)
         self._true_timer = self.create_timer(true_state_period, self._on_true_timer)
 
+    def _now(self):
+        return time.monotonic() + self._offset
+
+    def _stamp(self, key, t):
+        """受信した時刻. 次に受けるまで、書く値を変えない."""
+        if self._stamps.get(key, (None,))[0] != t:
+            self._stamps[key] = (t, time.time() - (self._now() - t) if t > 0.0 else 0.0)
+        return self._stamps[key][1]
+
     def _on_timer(self):
-        now = time.time()
-        self._world.advance(now)
+        self._world.advance(self._now())
         msg = Modules()
-        msg.t = now
+        msg.t = time.time()
         for module in self._world.modules.values():
             state = Module(
                 id=module.id, mac=module.mac, addr='127.0.0.1',
                 last_seen=float(module.last_seen), online=module.online)
             for face, (address, t) in module.receivers.items():
-                state.receivers.append(IrReceiver(face=face, address=int(address), t=float(t)))
+                state.receivers.append(IrReceiver(face=face, address=int(address),
+                    t=float(self._stamp((module.id, face), t))))
             msg.modules.append(state)
         self._publisher.publish(msg)
         for stamp, positions in self._camera.update() if self._camera else ():
-            vision = VisionPositions(t=stamp)
+            vision = VisionPositions(t=time.time() - (self._world.time - stamp))
             for module_id, place in sorted(positions.items()):
                 item = VisionPosition(id=module_id, score=1.0)
                 item.position.x, item.position.y, item.position.z = place
@@ -178,7 +190,7 @@ class ModuleSim(Node):
 
     def _on_servo_commands(self, msg):
         # device_manager と同じく、受けた順にモジュールへ送る
-        self._world.advance(time.time())
+        self._world.advance(self._now())
         for command in msg.commands:
             try:
                 packet = to_servo_packet(command)
@@ -192,7 +204,7 @@ class ModuleSim(Node):
     def _on_set_grid_positions(self, request, response):
         positions = {p.id: (p.x, p.y, p.z) for p in request.positions}
         try:
-            self._world.advance(time.time())
+            self._world.advance(self._now())
             self._world.set_grid_positions(positions)
         except ValueError as e:
             response.success = False

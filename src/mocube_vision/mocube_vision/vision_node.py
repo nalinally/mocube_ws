@@ -33,10 +33,10 @@ class VisionPublisher:
         self.tracker.set_states({
             m.id: (m.position.x, m.position.y, m.position.z) for m in msg.modules if m.localized})
 
-    def put(self, t, frame):
-        """時刻 t のコマを渡す. frame は JPEG の bytes か、画像."""
+    def put(self, t, frame, steady=None):
+        """時刻 t のコマを渡す. frame は JPEG の bytes か、画像. steady は飛ばない時計での時刻 (なければ t)."""
         with self._new:
-            self._latest = (t, frame)
+            self._latest = (t, frame, t if steady is None else steady)
             self._new.notify()
 
     def close(self):
@@ -51,13 +51,13 @@ class VisionPublisher:
                 self._new.wait_for(lambda: self._latest or self._closing)
                 if self._closing:
                     return
-                (t, frame), self._latest = self._latest, None
+                (t, frame, steady), self._latest = self._latest, None
             if isinstance(frame, bytes):
                 gray = cv2.imdecode(np.frombuffer(frame, np.uint8), cv2.IMREAD_GRAYSCALE)
             else:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
             if gray is not None:
-                self._publish(t, self.tracker.process(t, gray))
+                self._publish(t, self.tracker.process(steady, gray))
 
     def _publish(self, t, poses):
         if not poses:

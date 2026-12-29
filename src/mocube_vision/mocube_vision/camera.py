@@ -236,6 +236,7 @@ def main(args=None):
     elif view:
         log.warning('画面が無いので、ウィンドウは出しません')
     times = []
+    steady_times = []  # 飛ばない時計での時刻。コマの間隔や経過時間はこちらで測る
     stop, finished = threading.Event(), threading.Event()
 
     def publish_preview(data, now):
@@ -255,8 +256,9 @@ def main(args=None):
         asked = False
         try:
             for data in read_jpegs(process.stdout):
-                now = time.time()
+                now, steady = time.time(), time.monotonic()
                 times.append(now)
+                steady_times.append(steady)
                 if stop.is_set():
                     # 止まるまでに届いた分も読む (読まないと ffmpeg が書き込みで止まる)
                     if not asked:
@@ -268,17 +270,17 @@ def main(args=None):
                     log.info(f'"{name.strip()}" {size} の取り込みを始めました'
                              + (f'。保存先: {video}' if video else ' (保存なし)'))
                 if vision:
-                    vision.put(now, data)
-                ready = now - times[0] >= ready_after
-                if video and now >= next_ready:
-                    next_ready = now + 0.5
+                    vision.put(now, data, steady)
+                ready = steady - steady_times[0] >= ready_after
+                if video and steady >= next_ready:
+                    next_ready = steady + 0.5
                     ready_publisher.publish(Bool(data=ready))
                 if viewer:
-                    recent = times[-25:]
+                    recent = steady_times[-25:]
                     rate = (len(recent) - 1) / max(recent[-1] - recent[0], 1e-3)
-                    viewer.show(data, now - times[0], rate, bool(video) and not ready)
-                if preview_hz > 0 and now >= next_preview:
-                    next_preview = now + 1.0 / preview_hz
+                    viewer.show(data, steady - steady_times[0], rate, bool(video) and not ready)
+                if preview_hz > 0 and steady >= next_preview:
+                    next_preview = steady + 1.0 / preview_hz
                     publish_preview(data, now)
         finally:
             finished.set()
@@ -307,7 +309,7 @@ def main(args=None):
             writer = csv.writer(f)
             writer.writerow(['frame', 'unix_time'])
             writer.writerows([i, f'{t:.4f}'] for i, t in enumerate(times))
-    rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 0.0
+    rate = (len(times) - 1) / (steady_times[-1] - steady_times[0]) if len(times) > 1 else 0.0
     print(f'{len(times)} コマ、平均 {rate:.1f} fps' + (f': {video}' if video and times else '')
           + (f' (映したのは {viewer.shown} コマ)' if viewer else '')
           + (f' (測れたのは {vision.measured} コマ)' if vision else ''))
