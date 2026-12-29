@@ -4,6 +4,7 @@ module_sim ノード: device_manager と実機のモジュールの代わりに�
 device_manager と同じトピックを使う。
   購読: /servo_commands (ServoCommands)
   出力: /modules (Modules)
+camera が true なら、カメラの代わりに /vision/positions (VisionPositions) も出す。
 これに加えて、デバッグ用に本当の位置を出す。
   出力: /sim/true_states (ModuleStates)。grid_* は最も近い格子点
   サービス: /sim/set_grid_positions (SetGridPositions)。モジュールを格子点へ置き直す
@@ -19,9 +20,12 @@ from geometry_msgs.msg import Point
 from mocube_bridge.device_manager import to_servo_packet
 from mocube_bridge.protocol import ProtocolError
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
-from mocube_msgs.msg import IrReceiver, Module, Modules, ModuleState, ModuleStates, ServoCommands
+from mocube_msgs.msg import (
+    IrReceiver, Module, Modules, ModuleState, ModuleStates, ServoCommands, VisionPosition,
+    VisionPositions)
 from mocube_msgs.srv import SetGridPositions
 from mocube_planner.environment import load_environment
+from mocube_sim.camera_sim import CameraSim
 from mocube_sim.markers import (
     environment_markers, estimate_markers, payload_markers, true_markers)
 from mocube_sim.world import (
@@ -55,6 +59,11 @@ class ModuleSim(Node):
         true_state_period = self.declare_parameter('true_state_period', 0.05).value
         # 床・溝・障害物 (mocube_planner の environment の YAML)。空なら layout_file の計画の JSON にあれば使う
         environment_file = self.declare_parameter('environment_file', '').value
+        up_speed_ratio = self.declare_parameter('up_speed_ratio', 1.0).value
+        command_delay = self.declare_parameter('command_delay', 0.0).value
+        # 赤外線を受けられない受信器 (例: ['4f', '1u'])
+        dead_faces = self.declare_parameter('dead_faces', ['']).value
+        camera = self.declare_parameter('camera', False).value
         self._frame_id = self.declare_parameter('world_frame', 'world').value
         self._edge_length = edge_length
 
@@ -69,7 +78,10 @@ class ModuleSim(Node):
             beacon_period=beacon_period, heartbeat_period=heartbeat_period,
             timeout=timeout, watchdog=watchdog, snap_range=snap_range, origin_id=origin_id,
             environment=environment, payload=load_payload_from_plan(layout_file),
-            objects=[o['position'] for o in load_objects_from_plan(layout_file)])
+            objects=[o['position'] for o in load_objects_from_plan(layout_file)],
+            up_speed_ratio=up_speed_ratio, command_delay=command_delay,
+            dead_faces=[(int(f[:-1]), f[-1]) for f in dead_faces if f])
+        self._camera = CameraSim(self._world) if camera else None
         self._payload_goal = load_payload_goal(layout_file)
         self._environment_markers = (
             [] if environment is None else environment_markers(
@@ -83,6 +95,9 @@ class ModuleSim(Node):
         self._servo_subscription = self.create_subscription(
             ServoCommands, 'servo_commands', self._on_servo_commands, 10)
         self._publisher = self.create_publisher(Modules, 'modules', 10)
+        if self._camera:
+            self._vision_publisher = self.create_publisher(
+                VisionPositions, 'vision/positions', 10)
         self._true_publisher = self.create_publisher(ModuleStates, 'sim/true_states', 10)
         self._marker_publisher = self.create_publisher(MarkerArray, 'sim/markers', 10)
         # 推定の位置は表示にだけ使う (シミュレーションには使わない)
@@ -107,6 +122,13 @@ class ModuleSim(Node):
                 state.receivers.append(IrReceiver(face=face, address=int(address), t=float(t)))
             msg.modules.append(state)
         self._publisher.publish(msg)
+        for stamp, positions in self._camera.update() if self._camera else ():
+            vision = VisionPositions(t=stamp)
+            for module_id, place in sorted(positions.items()):
+                item = VisionPosition(id=module_id, score=1.0)
+                item.position.x, item.position.y, item.position.z = place
+                vision.positions.append(item)
+            self._vision_publisher.publish(vision)
 
     def _on_true_timer(self):
         msg = ModuleStates()

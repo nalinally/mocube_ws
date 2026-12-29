@@ -59,6 +59,9 @@ ros2 launch mocube_sim demo.launch.py plan_file:=$PWD/plan.json
 |---|---|---|
 | `plan_file` | (必須) | 計画の JSON。初期配置にも使う |
 | `ir_range` | 0.1 | `module_sim` の `ir_range` |
+| `camera` | false | カメラで測った位置もまねて出す (いちばん手前の列だけ、奥行きは測れない)。true なら `move_server` は位置で止める |
+| `sim_up_speed_ratio` / `command_delay` | 1.0 / 0.0 | 上向きが荷重で遅くなるまね (本当の速さの比) / 指令が動きに効くまでの遅れ [s] |
+| `dead_faces` | `['']` | 赤外線を受けられない受信器 (例: `"['4f', '1u']"`) |
 | `snap_range` | 0.1 | `module_sim` の `snap_range`。0 にすると、`ir_range` 0.1 で手前止まりがたまって失敗する (下の「試した結果」) |
 | `sim_speed_gain_mm` | 2.5705 | `module_sim` の `speed_gain_mm` (推定は 2.5705 のまま) |
 | `run_plan` | true | false なら `plan_executor` を起動しない (別のターミナルで手で起動する) |

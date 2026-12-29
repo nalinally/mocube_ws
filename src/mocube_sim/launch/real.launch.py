@@ -68,6 +68,7 @@ RECORD_TOPICS = [
     '/servo_commands',
     '/module_states',
     '/vision/positions',
+    '/vision/used',
     '/estimate/markers',
     '/tf',
     '/rosout',

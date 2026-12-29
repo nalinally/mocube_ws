@@ -28,6 +28,7 @@ MIN_DETECTION = 0.6
 LEARN_FRAMES = 8
 MOVED_CELLS = 0.02      # 格子点からこれより離れたら、枠の色を変える
 ON_GRID_CELLS = 0.1     # 止まっている推定が、格子点に載っているとみなす範囲 (行き過ぎて止まった分を許す)
+STILL_CELLS = 0.005     # 推定がこれだけ変わったら、動いたとみなす (画像で直した推定は少しゆらぐ)
 STILL_S = 0.5           # 推定がこの時間変わらなければ、止まっているとみなす
 
 
@@ -113,7 +114,7 @@ class LiveTracker:
         self._edge = edge_length
         self._log = log
         self._states = {}      # ID -> 推定位置 [マス]
-        self._seen_states = {}  # 前のコマのときの推定位置
+        self._seen_states = {}  # ID -> 最後に動いたとみなしたときの推定位置
         self._changed = {}      # ID -> 推定が最後に変わった時刻
         self._trackers = {}
         self._learned = 0
@@ -127,9 +128,9 @@ class LiveTracker:
     def _note_changes(self, t):
         for i, place in self._states.items():
             last = self._seen_states.get(i)
-            if last is None or np.abs(place - last).max() > 1e-4:
+            if last is None or np.abs(place - last).max() > STILL_CELLS:
                 self._changed[i] = t
-        self._seen_states = dict(self._states)
+                self._seen_states[i] = place
 
     def _still(self, i, t):
         return t - self._changed.get(i, t) >= STILL_S

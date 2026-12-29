@@ -17,6 +17,7 @@ from launch.actions import DeclareLaunchArgument, TimerAction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 
 
@@ -38,6 +39,16 @@ def generate_launch_description():
             'sim_speed_gain_mm', default_value='2.5705',
             description='シミュレータの本当の速度係数 [mm/s/deg]。推定とずらして試せる'),
         DeclareLaunchArgument(
+            'camera', default_value='false', description='カメラで測った位置もまねて出すか'),
+        DeclareLaunchArgument(
+            'sim_up_speed_ratio', default_value='1.0',
+            description='シミュレータで、上向きに動くときの本当の速さの比 (荷重で遅くなるまね)'),
+        DeclareLaunchArgument(
+            'command_delay', default_value='0.0', description='指令が動きに効くまでの遅れ [s]'),
+        DeclareLaunchArgument(
+            'dead_faces', default_value="['']",
+            description="赤外線を受けられない受信器 (例: \"['4f', '1u']\")"),
+        DeclareLaunchArgument(
             'run_plan', default_value='true', description='plan_executor を起動するか'),
         DeclareLaunchArgument(
             'plan_delay', default_value='5.0',
@@ -55,6 +66,12 @@ def generate_launch_description():
                 'snap_range': LaunchConfiguration('snap_range'),
                 'speed_gain_mm': LaunchConfiguration('sim_speed_gain_mm'),
                 'origin_id': LaunchConfiguration('origin_id'),
+                'camera': LaunchConfiguration('camera'),
+                'up_speed_ratio': ParameterValue(
+                    LaunchConfiguration('sim_up_speed_ratio'), value_type=float),
+                'command_delay': ParameterValue(
+                    LaunchConfiguration('command_delay'), value_type=float),
+                'dead_faces': LaunchConfiguration('dead_faces'),
             }]),
         Node(
             package='mocube_estimator', executable='state_estimator', output='screen',

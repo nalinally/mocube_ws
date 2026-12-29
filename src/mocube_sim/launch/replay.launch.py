@@ -14,7 +14,7 @@ rosbag と同じ名前の動画 (real.launch.py record:=true で撮ったもの)
 
 推定は記録したもの (/module_states, /estimate/markers) をそのまま流す。計算し直さない。
 reestimate:=true では、記録した指令・受信・IMU から state_estimator が推定し直したものを流し、
-同じ名前の動画があれば、位置を測って推定に使う (video:=false なら使わない)。
+同じ名前の動画があれば、位置を測り直して推定に使う。無いか video:=false なら、記録した測定を使う。
 記録した推定は /recorded/module_states と /recorded/estimate/markers に流す。
 記録した /rosout のテキストログは log_overlay が RViz の左下に出す (記録したときの時刻つき)。
 PlotJuggler は plotjuggler/mocube.xml のレイアウトで開き、.mcap なら再生を待たずにファイルを直接読む
@@ -31,6 +31,7 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from mocube_vision.reestimate import read_inputs, recorded_origin
+from mocube_vision.video_player import find_video
 
 
 def plotjuggler_arguments(layout, bag):
@@ -56,9 +57,14 @@ def _play(context):
     actions = []
     simulated = {'use_sim_time': True}
     reestimates = LaunchConfiguration('reestimate').perform(context).lower() in ('true', '1')
+    plays_video = LaunchConfiguration('video').perform(context).lower() in ('true', '1')
+    # 動画から測り直すときは、記録した測定を流さない (二重になる)。動画が無ければ記録した測定を使う
+    measures = reestimates and plays_video and find_video(bag) is not None
     if reestimates:
         # 推定の結果は、やり直したものと混ざらないように別の名前で流すか、流さない
-        command += ['--exclude-regex', '/mocube_[0-9]+/imu/data|/tf', '--remap',
+        command += ['--exclude-regex',
+                    '/mocube_[0-9]+/imu/data|/tf|/vision/used'
+                    + ('|/vision/positions' if measures else ''), '--remap',
                     '/module_states:=/recorded/module_states',
                     '/estimate/markers:=/recorded/estimate/markers']
         origin = (int(LaunchConfiguration('origin_id').perform(context))
@@ -70,10 +76,10 @@ def _play(context):
             Node(package='mocube_sim', executable='estimate_viz',
                  parameters=[simulated, {'origin_id': origin}]),
         ]
-    if LaunchConfiguration('video').perform(context).lower() in ('true', '1'):
+    if plays_video:
         actions.append(Node(
             package='mocube_vision', executable='video_player', output='screen',
-            parameters=[simulated, {'bag': bag, 'measure': reestimates}]))
+            parameters=[simulated, {'bag': bag, 'measure': measures}]))
     return actions + [TimerAction(
         period=LaunchConfiguration('play_delay'),
         actions=[ExecuteProcess(cmd=command, output='screen')])]

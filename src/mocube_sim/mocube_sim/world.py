@@ -156,7 +156,7 @@ class World:
                  ir_range=0.1, contact_tolerance=0.1, beacon_period=0.1,
                  heartbeat_period=1.0, timeout=3.0, watchdog=WATCHDOG_S, snap_range=0.1,
                  origin_id=DEFAULT_ORIGIN_ID, environment=None, fall_speed=0.5, payload=None,
-                 objects=()):
+                 objects=(), up_speed_ratio=1.0, command_delay=0.0, dead_faces=(), jam=None):
         """
         パラメータ.
 
@@ -171,6 +171,11 @@ class World:
         fall_speed: 支えが無いときに落ちる速さ [m/s]
         payload: 物の初めの格子座標 (None なら物は無い)。物があれば environment が無くても無限の床を置く
         objects: 複数の物の初めの格子座標の並び (押して動かせる)。payload とは一緒に使わない
+        up_speed_ratio: 上向きに動くときの、本当の速さ / 指令どおりの速さ (環境の中では使わない)
+        command_delay: 指令が動きに効くまでの遅れ [s]
+        dead_faces: 赤外線を受けられない受信器 [(ID, 面), ...]
+        jam: 引っかかり (ID, 軸 0..2, 座標 [マス])。このモジュールは、その軸の座標を越えて増えない
+            (環境の中では使わない)
         """
         self.edge_length = edge_length
         self.ir_range = ir_range
@@ -193,7 +198,12 @@ class World:
 
         # 動きの計算は推定と同じ理想モデル。物理側のモジュールは常に電源が入っている
         self._physics = Estimator(
-            edge_length, speed_gain, 0.0, contact_tolerance, origin_id=origin_id)
+            edge_length, speed_gain, 0.0, contact_tolerance, origin_id=origin_id,
+            up_speed_ratio=up_speed_ratio)
+        self.command_delay = command_delay
+        self.dead_faces = set(dead_faces)
+        self.jam = jam
+        self._pending = []  # まだ効いていない指令 [(時刻, {ID: 指令})]
         self._physics.update_modules([(module_id, True) for module_id in layout])
         self._physics.set_grid_positions(layout, start)
         # 床に対して動かないモジュール。origin_id がいれば origin_id、いなければ最小の ID (state_estimator と同じ)
@@ -242,10 +252,17 @@ class World:
             return
         for module in self.modules.values():
             module.firmware.update(now)
-            self._physics.modules[module.id].commands = list(module.firmware.angles)
+        self._pending.append((now, {m.id: list(m.firmware.angles) for m in self.modules.values()}))
+        while self._pending and self._pending[0][0] <= now - self.command_delay + 1e-9:
+            for module_id, angles in self._pending.pop(0)[1].items():
+                self._physics.modules[module_id].commands = angles
         if self.environment is None:
             self._velocities = self._physics.velocities()
+            before = self.positions()
             self._physics.step(dt)
+            if self._jammed(before):
+                for module_id, position in before.items():
+                    self._physics.modules[module_id].position = position
         else:
             self._step_in_environment(dt)
         self._snap_stopped()
@@ -267,6 +284,13 @@ class World:
                 module.next_beacon = self._next(module.next_beacon, self.beacon_period, now)
         if senders:
             self._receive_beacons(senders, now)
+
+    def _jammed(self, before):
+        if self.jam is None:
+            return False
+        module_id, axis, limit = self.jam
+        place = self._physics.modules[module_id].position[axis]
+        return before[module_id][axis] < place and place > limit * self.edge_length
 
     def _snap_stopped(self):
         """止まっていて格子点に近いモジュールを、その格子点に寄せる."""
@@ -511,6 +535,8 @@ class World:
             if (abs(offset[contact.axis] - self.edge_length) <= limit
                     and all(abs(offset[k]) <= limit for k in others)):
                 face = FACES[POSITIVE_FACE[contact.axis]]
+                if (contact.lower, face) in self.dead_faces:
+                    continue
                 # ビーコンの address は uint8
                 self.modules[contact.lower].receivers[face] = [contact.upper & 0xFF, now]
 
