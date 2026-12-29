@@ -2,7 +2,7 @@ import io
 
 import cv2
 from mocube_vision.camera import find_camera, read_jpegs, Viewer, windows_path
-from mocube_vision.screen_recorder import progress_seconds
+from mocube_vision.screen_recorder import capture_graph, parse_monitors, progress_seconds
 import numpy as np
 import pytest
 
@@ -46,3 +46,21 @@ def test_progress_seconds():
     assert progress_seconds('out_time_us=1500000\n') == 1.5
     assert progress_seconds('out_time_us=N/A\n') is None
     assert progress_seconds('frame=3\n') is None
+
+
+def test_monitors_are_laid_out_as_on_the_desk():
+    monitors = parse_monitors('0 0 1920 1200 0\r\n1920 0 1440 2560 1\r\nerror\r\n')
+    assert monitors == [(0, 0, 1920, 1200, 0), (1920, 0, 1440, 2560, 1)]
+    graph = capture_graph(monitors)
+    assert 'output_idx=1:' in graph and 'transpose=clock[m1]' in graph
+    assert 'layout=0_0|1920_0' in graph and 'scale' not in graph
+
+
+def test_monitors_left_of_the_main_one_and_too_large_a_desk():
+    graph = capture_graph([(0, 0, 3840, 2160, 0), (-1920, -100, 1920, 1080, 0)])
+    assert 'layout=1920_100|0_0' in graph and graph.endswith('scale=4096:1606')
+
+
+def test_one_or_unknown_monitor_is_recorded_as_before():
+    assert capture_graph([]) == capture_graph([(0, 0, 1920, 1200, 0)])
+    assert 'xstack' not in capture_graph([])

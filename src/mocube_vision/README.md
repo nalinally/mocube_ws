@@ -63,6 +63,10 @@ ros2 launch mocube_sim replay.launch.py bag:=<rosbag.mcap> reestimate:=true  # �
 ros2 run mocube_vision reestimate <rosbag.mcap>...                         # 画面を出さずに推定をやり直して比べる
 ```
 
+画面録画は、つながっている全モニターを並びのとおりに 1 本にします (縦置きは回して並べます)。
+ほかのウィンドウの後ろに隠れた部分は写りません。RViz と draw_plan は重ならないように置いてください。
+映っているものは全部残り、`archive` で Drive に上がります。
+
 動画は終了後に裏で圧縮し (`archive`)、Drive の `09_写真_動画/mocube(ラッピニ)` に置く。上がったのを確かめてから
 元の映像を消す。経過は `~/.ros/mocube/archive.log`。`archive:=false` でやめる。
 

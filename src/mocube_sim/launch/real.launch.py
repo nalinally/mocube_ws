@@ -329,7 +329,7 @@ def generate_launch_description():
             description='カメラの映像で位置をその場で測り、推定に使うか (video:=true のとき)'),
         DeclareLaunchArgument(
             'screen', default_value='true',
-            description='record:=true のとき、Windows の画面全体も録画するか'),
+            description='record:=true のとき、Windows の全モニターも 1 本の動画に録画するか'),
         DeclareLaunchArgument(
             'archive', default_value='true',
             description='終了後に、動画を圧縮して Drive に置き、確かめてから元の映像を消すか'),
