@@ -9,12 +9,15 @@ estimate_viz ノード: 実機で、位置推定の結果を RViz 用のマー�
           online だがまだ localized でない (原点のモジュールから赤外線でたどれていない) モジュールは、
           構造から離れた待機列に半透明の黄で描く (電源を入れたことが見えるように)
         /tf (TFMessage)。state_estimator が出す world -> mocube_<id> の回転 (IMU の傾き)
+  推定の座標は原点のモジュールから見た位置なので、原点のモジュール自身が動く手では、床に対して止まっている側が
+  止まって見えるように全体をずらして描く (mocube_estimator の ground.py)。RViz の原点は、始めに原点のモジュールがいた所
   パラメータ tilt: true なら立方体を IMU の傾きで傾けて描き、false (既定) なら傾けない。
         動いている間も ros2 param set /estimate_viz tilt true / false で切り替えられる
   出力: /estimate/markers (MarkerArray)
 """
 
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
+from mocube_estimator.ground import GroundFrame
 from mocube_msgs.msg import Modules, ModuleStates
 from mocube_sim.markers import true_markers
 import rclpy
@@ -83,6 +86,7 @@ class EstimateViz(Node):
         self._shown = set()      # 前回描いた ID (消えたものを DELETE するため)
         self._previous = {}      # 前回の位置
         self._previous_t = None
+        self._ground = GroundFrame(self._edge_length)
 
         self._publisher = self.create_publisher(MarkerArray, 'estimate/markers', 10)
         self._modules_subscription = self.create_subscription(
@@ -103,6 +107,8 @@ class EstimateViz(Node):
         positions = {
             s.id: (s.position.x, s.position.y, s.position.z)
             for s in msg.modules if s.localized}
+        offset = self._ground.update(positions)
+        positions = {i: tuple(float(v) for v in p + offset) for i, p in positions.items()}
         dt = 0.0 if self._previous_t is None else msg.t - self._previous_t
         velocities = estimate_velocities(self._previous, positions, dt)
         self._previous = positions

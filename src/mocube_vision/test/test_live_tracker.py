@@ -59,6 +59,27 @@ def test_follows_a_moving_module_and_updates_its_home():
     assert tracker.home[5] == (1, 2)
 
 
+def test_origin_module_rising_is_measured_from_the_origin_module():
+    # 床にいる原点の ID1 が上がる。推定の座標では、ほかの全員が下がる。途中で少し傾き、一度隠れる
+    cells = {1: (2, 0), 5: (1, 0), 4: (1, 1), 3: (0, 0), 2: (0, 1)}
+    tracker, _ = started(cells)
+    t = 2.0
+    for k, s in enumerate([*np.arange(0.0, 1.0001, 0.04), *[1.0] * 30]):
+        tracker.set_states(states({i: (u, v - s * (i != 1)) for i, (u, v) in cells.items()}))
+        hidden = 10 <= k < 13
+        tilt = 1.0 if 0.0 < s < 1.0 else 0.0
+        poses = tracker.process(t, draw(
+            [(*c, 0.0) for i, c in cells.items() if i != 1] + [(2, s, tilt)] * (not hidden)))
+        t += 0.04
+        if hidden:
+            continue
+        assert (poses[1].u, poses[1].v) == pytest.approx((2, 0), abs=0.015)
+        for i in (2, 3, 4, 5):
+            assert (poses[i].u, poses[i].v) == pytest.approx(
+                (cells[i][0], cells[i][1] - s), abs=0.02)
+    assert tracker.home == {i: (u, v - (i != 1)) for i, (u, v) in cells.items()}
+
+
 def test_does_not_start_if_the_estimate_has_a_different_shape():
     tracker = LiveTracker(EDGE, log=lambda _: None)
     tracker.set_states(states({**CELLS, 5: (1, 1)}))

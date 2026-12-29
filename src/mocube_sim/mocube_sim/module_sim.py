@@ -20,12 +20,14 @@ from geometry_msgs.msg import Point
 from mocube_bridge.device_manager import to_servo_packet
 from mocube_bridge.protocol import ProtocolError
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
+from mocube_estimator.ground import GroundFrame
 from mocube_msgs.msg import (
     IrReceiver, Module, Modules, ModuleState, ModuleStates, ServoCommands, VisionPosition,
     VisionPositions)
 from mocube_msgs.srv import SetGridPositions
 from mocube_planner.environment import load_environment
 from mocube_sim.camera_sim import CameraSim
+from mocube_sim.estimate_viz import estimate_velocities
 from mocube_sim.markers import (
     environment_markers, estimate_markers, payload_markers, true_markers)
 from mocube_sim.world import (
@@ -105,6 +107,9 @@ class ModuleSim(Node):
         self._marker_publisher = self.create_publisher(MarkerArray, 'sim/markers', 10)
         # 推定の位置は表示にだけ使う (シミュレーションには使わない)
         self._estimates = {}
+        # 環境が無いと本当の位置も原点のモジュールから見た位置なので、床に対する位置に直して描く
+        self._ground = GroundFrame(edge_length) if environment is None else None
+        self._drawn = (0.0, {})  # 前に描いた時刻と位置
         self._states_subscription = self.create_subscription(
             ModuleStates, 'module_states', self._on_module_states, 10)
         self._service = self.create_service(
@@ -130,7 +135,8 @@ class ModuleSim(Node):
                 id=module.id, mac=module.mac, addr='127.0.0.1',
                 last_seen=float(module.last_seen), online=module.online)
             for face, (address, t) in module.receivers.items():
-                state.receivers.append(IrReceiver(face=face, address=int(address),
+                state.receivers.append(IrReceiver(
+                    face=face, address=int(address),
                     t=float(self._stamp((module.id, face), t))))
             msg.modules.append(state)
         self._publisher.publish(msg)
@@ -154,12 +160,20 @@ class ModuleSim(Node):
                 grid_x=grid[0], grid_y=grid[1], grid_z=grid[2], grid_t=msg.t))
         self._true_publisher.publish(msg)
 
+        places = self._world.positions()
+        if self._ground is not None:
+            offset = self._ground.update(places)
+            places = {i: p + offset for i, p in places.items()}
+        before, drawn = self._drawn
+        velocities = estimate_velocities(drawn, places, self._world.time - before)
+        self._drawn = (self._world.time, places)
         stamp = self.get_clock().now().to_msg()
         markers = MarkerArray()
         markers.markers = (
-            true_markers(self._world.positions(), self._world.velocities(),
-                         self._edge_length, self._frame_id, stamp, fixed_id=self._world.fixed_id)
-            + estimate_markers(self._shifted_estimates(), self._edge_length, self._frame_id, stamp))
+            true_markers(places, velocities, self._edge_length, self._frame_id, stamp,
+                         fixed_id=self._world.fixed_id)
+            + estimate_markers(
+                self._shifted_estimates(places), self._edge_length, self._frame_id, stamp))
         for marker in self._environment_markers:
             marker.header.stamp = stamp
         markers.markers += self._environment_markers
@@ -169,16 +183,16 @@ class ModuleSim(Node):
                 self._frame_id, stamp)
         self._marker_publisher.publish(markers)
 
-    def _shifted_estimates(self):
+    def _shifted_estimates(self, places):
         """
-        推定 (原点のモジュールが原点の座標) を、原点のモジュールの本当の位置に合わせてずらす.
+        推定 (原点のモジュールが原点の座標) を、原点のモジュールの本当の位置 (places) に合わせてずらす.
 
-        環境の中では原点のモジュールも床に対して動くので、そのままでは推定の枠線が本当の位置から離れる。
+        原点のモジュールも床に対して動くことがあるので、そのままでは推定の枠線が本当の位置から離れる。
         """
         fixed = self._world.fixed_id
         if fixed not in self._estimates:
             return self._estimates
-        true = self._world.positions()[fixed]
+        true = places[fixed]
         offset = [t - e for t, e in zip(true, self._estimates[fixed])]
         return {i: tuple(p + o for p, o in zip(position, offset))
                 for i, position in self._estimates.items()}

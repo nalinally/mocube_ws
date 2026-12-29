@@ -12,13 +12,15 @@
 import os
 
 import cv2
+from mocube_estimator.ground import stays
 from mocube_vision.face_tracker import (
     calibrate,
+    common_motion,
     FaceTracker,
+    move_pose,
     Pose,
     pose_matrix,
     project,
-    remove_common_motion,
 )
 import numpy as np
 
@@ -117,6 +119,7 @@ class LiveTracker:
         self._seen_states = {}  # ID -> 最後に動いたとみなしたときの推定位置
         self._changed = {}      # ID -> 推定が最後に変わった時刻
         self._trackers = {}
+        self._to_grid = np.eye(3)  # 画像の格子から推定の座標への変換 [マス]
         self._learned = 0
         self._last_problem = None
         self._retry_at = 0.0
@@ -199,8 +202,39 @@ class LiveTracker:
                 tracker.learn(gray)
             self._learned += 1
         poses = {i: self._follow(i, tracker, gray) for i, tracker in self._trackers.items()}
-        self.poses = remove_common_motion(poses, self.home, moving)
+        self.poses = self._place(poses, moving)
         return {i: p for i, p in self.poses.items() if p is not None}
+
+    def _place(self, poses, moving):
+        """
+        画像の格子での Pose を、推定の座標での Pose に直す.
+
+        床に対して止まっている台を目印にして、カメラの揺れを消す。原点のモジュールが動く手では、推定の座標が
+        変わるほうの台が目印になるので、座標の変わらない台が元の格子点に来るように、全体を平行移動する
+        (1 台だけの傾きで全体を回すと、離れた台がずれるため、回さない)。
+        """
+        lost = {i: None for i in poses}
+        shifting = set()
+        if moving:
+            step = max((self._states[i][[0, 2]] - self.home[i] for i in moving),
+                       key=lambda d: np.abs(d).max())
+            side = stays({i: (u, 0, v) for i, (u, v) in self.home.items()},
+                         moving, (step[0], 0.0, step[1]))
+            if side & set(moving):
+                shifting = set(self.home) - side
+        matrix = common_motion(poses, self.home, shifting or moving)
+        if matrix is None:
+            return lost
+        if shifting:
+            slides = [np.subtract((p.u, p.v), self.home[i]) for i, p in (
+                (i, move_pose(matrix, poses[i])) for i in shifting if poses.get(i))]
+            if not slides:
+                return lost
+            back = np.eye(3)
+            back[:2, 2] = -np.mean(slides, axis=0)
+            matrix = back @ matrix
+        self._to_grid = matrix
+        return {i: p and move_pose(matrix, p) for i, p in poses.items()}
 
     def _follow(self, i, tracker, gray):
         if tracker.template is None:
@@ -210,7 +244,8 @@ class LiveTracker:
             # 見失ったら、推定位置のまわりも探す
             last = tracker.pose
             x, _, z = self._states[i]
-            tracker.pose = Pose(float(x), float(z), 0.0, 0.0)
+            u, v = project(np.linalg.inv(self._to_grid), [(x, z)])[0]
+            tracker.pose = Pose(float(u), float(v), 0.0, 0.0)
             pose = tracker.update(gray)
             if pose is None:
                 tracker.pose = last

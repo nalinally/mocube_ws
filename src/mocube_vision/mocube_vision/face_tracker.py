@@ -189,12 +189,26 @@ def remove_common_motion(poses, cells, moving, tolerance=0.01):
     動かないものだけ (1 台も無ければ、動かないもの全部)。その中で、いちばん多くの台の説明がつく動きを選ぶ
     (tolerance [マス] より外れたものは使わない)。基準が 1 台も見えなければ全部 None。
     """
+    matrix = common_motion(poses, cells, moving, tolerance)
+    return {i: None if matrix is None or p is None else move_pose(matrix, p)
+            for i, p in poses.items()}
+
+
+def move_pose(matrix, pose):
+    """Pose を matrix (3x3) で動かす."""
+    m = matrix @ pose_matrix(pose.u, pose.v, pose.angle)
+    turn = np.degrees(np.arctan2(m[1, 0], m[0, 0]))
+    return Pose(float(m[0, 2]), float(m[1, 2]), float(turn), pose.score)
+
+
+def common_motion(poses, cells, moving, tolerance=0.01):
+    """remove_common_motion で全体を動かす行列 (3x3). 基準が 1 台も見えなければ None."""
     still = [i for i in cells if i not in moving]
     floor = min(v for _, v in cells.values())
     still = [i for i in still if cells[i][1] == floor] or still
     still = [i for i in still if poses.get(i) is not None]
     if not still:
-        return {i: None for i in poses}
+        return None
     seen = {i: _corners(pose_matrix(poses[i].u, poses[i].v, poses[i].angle)) for i in still}
     home = {i: _corners(pose_matrix(*cells[i], 0.0)) for i in still}
 
@@ -210,13 +224,4 @@ def remove_common_motion(poses, cells, moving, tolerance=0.01):
         if best is None or key < best[0]:
             best = (key, good)
     good = best[1]
-    matrix = _rigid(np.vstack([seen[j] for j in good]), np.vstack([home[j] for j in good]))
-    result = {}
-    for i, p in poses.items():
-        if p is None:
-            result[i] = None
-            continue
-        m = matrix @ pose_matrix(p.u, p.v, p.angle)
-        turn = np.degrees(np.arctan2(m[1, 0], m[0, 0]))
-        result[i] = Pose(float(m[0, 2]), float(m[1, 2]), float(turn), p.score)
-    return result
+    return _rigid(np.vstack([seen[j] for j in good]), np.vstack([home[j] for j in good]))
