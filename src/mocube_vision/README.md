@@ -41,6 +41,17 @@ ros2 run mocube_vision camera --ros-args -p record:=false          # 見るだ�
 - Windows 版の ffmpeg を `C:\Users\obama\AppData\Local\mocube\ffmpeg.exe` に置いておく
   (PyPI の `imageio-ffmpeg` の win_amd64 の wheel に入っている exe の名前を変えたもの)。別の場所なら `-p ffmpeg:=...`。
 
+## 試験の録画と再生
+
+```bash
+ros2 launch mocube_sim real.launch.py record:=true                         # rosbag・カメラ・画面をまとめて録る
+ros2 launch mocube_sim replay.launch.py bag:=<rosbag.mcap>                 # 同じ名前の動画を時刻を合わせて映す
+ros2 launch mocube_sim replay.launch.py bag:=<rosbag.mcap> reestimate:=true  # 推定もやり直す
+ros2 run mocube_vision reestimate <rosbag.mcap>...                         # 画面を出さずに推定をやり直して比べる
+```
+
+`replay.launch.py` の `up_speed_ratio` は 0.855 が既定なので、記録したときに変えていたら同じ値を渡す。
+
 ## 限界
 
 - 射影変換は最初のコマに合わせるので、カメラが途中で大きく動く動画には使えない。
