@@ -73,15 +73,17 @@ def _subpixel(result):
     return x, y, 0.0
 
 
-def calibrate(gray, windows, rounds=4):
+def calibrate(gray, windows, rounds=4, homography=None):
     """
     射影変換 (格子 -> 画像) を合わせ、(変換, 残ったずれの RMS [マス]) を返す.
 
     面を 3x3 に分けた部分どうしを 1 台目と比べて対応点を作り、「同じ目印はちょうど格子の間隔だけ離れる」
-    ように変換と目印の位置を同時に解く。
+    ように変換と目印の位置を同時に解く。初めの見当 (homography) を渡すときは、windows は格子点の列でよい。
+    対応点が足りなければ ValueError。
     """
     cells = list(windows)
-    homography = homography_from_windows(windows)
+    if homography is None:
+        homography = homography_from_windows(windows)
     marks = [(a, b) for a in (-0.27, 0.0, 0.27) for b in (-0.28, 0.0, 0.28)]
     half, margin = (0.14, 0.14), 0.07
     wide = (half[0] + margin, half[1] + margin)
@@ -100,6 +102,8 @@ def calibrate(gray, windows, rounds=4):
                 cell_id.append(i)
                 mark_id.append(j)
                 pixels.append(project(homography, spot)[0])
+        if len(pixels) < 0.6 * len(marks) * len(cells):
+            raise ValueError(f'面の目印が足りません ({len(pixels)} 個)')
         pixels = np.array(pixels)
         base = np.array(cells, float)[cell_id]
 

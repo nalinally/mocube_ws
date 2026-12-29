@@ -63,6 +63,7 @@ RECORD_TOPICS = [
     '/modules',
     '/servo_commands',
     '/module_states',
+    '/vision/positions',
     '/estimate/markers',
     '/tf',
     '/rosout',
@@ -186,7 +187,8 @@ def _setup(context, nodes):
             videos += [stem + '.mkv', stem + '.csv']
             actions.append(Node(
                 package='mocube_vision', executable='camera', output='screen',
-                sigterm_timeout='20', parameters=[{'output': stem}]))
+                sigterm_timeout='20', parameters=[{
+                    'output': stem, 'measure': _is_true(context, 'measure')}]))
         if _is_true(context, 'screen'):
             videos += [stem + '_PC.mkv', stem + '_PC.csv']
             actions.append(ExecuteProcess(
@@ -288,6 +290,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'video', default_value='true',
             description='record:=true のとき、カメラも録画するか。録画の準備ができるまで手を始めない'),
+        DeclareLaunchArgument(
+            'measure', default_value='true',
+            description='カメラの映像で位置をその場で測り、推定に使うか (video:=true のとき)'),
         DeclareLaunchArgument(
             'screen', default_value='true',
             description='record:=true のとき、Windows の画面全体も録画するか'),

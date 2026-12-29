@@ -5,6 +5,7 @@ video_player: camera ノードで撮った動画を、rosbag の再生 (/clock) 
 
 動画は rosbag と同じ名前のもの (<名前>.mkv か .mp4 と、コマの時刻の <名前>.csv) を探す。
 /clock の時刻のコマを出すので、一時停止や倍速でもずれない。replay.launch.py が起動する。
+measure:=true なら、本番と同じように位置を測って /vision/positions に出す。
 """
 
 import bisect
@@ -14,6 +15,7 @@ import os
 import sys
 
 import cv2
+from mocube_vision.vision_node import VisionPublisher
 
 FOLDERS = ['/mnt/c/Users/*/Videos/mocube', '/mnt/g/*/09_写真_動画/mocube(ラッピニ)']
 TITLE = 'mocube replay'
@@ -77,6 +79,8 @@ def main(args=None):
     if not video:
         node.get_logger().warning(f'同じ名前の動画がないので、映像は出しません: {bag}')
         return 0
+    vision = VisionPublisher(node) if node.declare_parameter('measure', False).value else None
+    rotate = node.declare_parameter('rotate180', False).value
     reader = VideoReader(video)
     node.get_logger().info(f'動画: {video}')
     shown = 0
@@ -86,8 +90,15 @@ def main(args=None):
             t = node.get_clock().now().nanoseconds * 1e-9
             image = reader.at(t)
             if image is not None:
+                if rotate:
+                    image = cv2.rotate(image, cv2.ROTATE_180)
+                source = image.shape[1]
+                if vision:
+                    vision.put(reader.stamps[reader.index], image)
                 height = width * image.shape[0] // image.shape[1]
                 image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+                if vision:
+                    vision.tracker.draw(image, width / source)
                 text = f'{t - reader.stamps[0]:.1f} s'
                 for ink, thick in (((0, 0, 0), 5), ((255, 255, 255), 2)):
                     cv2.putText(image, text, (20, 45), cv2.FONT_HERSHEY_SIMPLEX, 1.1, ink, thick,
@@ -103,7 +114,9 @@ def main(args=None):
                     break
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
-    print(f'{shown} コマ映しました', flush=True)
+    if vision:
+        vision.close()
+    print(f'{shown} コマ映しました' + (f'、{vision.measured} コマ測りました' if vision else ''), flush=True)
     return 0
 
 

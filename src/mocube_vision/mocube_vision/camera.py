@@ -15,6 +15,9 @@ Windows の ffmpeg.exe を WSL から起動し、カメラの JPEG をそのま�
 ウィンドウに今の映像を映す (view:=false で出さない)。止めるときは Ctrl+C か、ウィンドウで q。
 ウィンドウを × で閉じたときは、映すのだけをやめて保存は続ける。
 
+measure:=true なら、映ったモジュールの位置をその場で測って /vision/positions に出し、ウィンドウに枠と
+進み [マス]・傾き [deg] を重ねる (live_tracker.py)。推定の並び (/module_states) が決まると始まる。
+
 real.launch.py record:=true は、保存先を output:=<拡張子なしのパス> で渡して起動する。
 最初のコマから ready_after 秒たつまで /recording/ready に false、そのあと true を 0.5 秒ごとに出す
 (コマが来なくなれば出なくなる)。move_server はこれが true の間だけ手を始める。
@@ -31,6 +34,7 @@ import threading
 import time
 
 import cv2
+from mocube_vision.vision_node import VisionPublisher
 import numpy as np
 
 HOME = '/mnt/c/Users/obama'
@@ -97,10 +101,12 @@ class Viewer:
 
     TITLE = 'mocube camera'
 
-    def __init__(self, recording, width=1280):
+    def __init__(self, recording, width=1280, tracker=None):
+        self._tracker = tracker
         self.shown = 0
         self._recording = recording
         self._width = width
+        self._source_width = None
         self._latest = None
         self._new = threading.Condition()
 
@@ -126,6 +132,8 @@ class Viewer:
                     height = self._width * image.shape[0] // image.shape[1]
                     cv2.resizeWindow(self.TITLE, self._width, height)
                     opened = True
+                if self._tracker:
+                    self._tracker.draw(image, image.shape[1] / self._full_width(latest[0]))
                 draw_status(image, self._recording, *latest[1:])
                 cv2.imshow(self.TITLE, image)
                 self.shown += 1
@@ -139,6 +147,12 @@ class Viewer:
             cv2.destroyAllWindows()
             cv2.waitKey(1)
         return quit_requested
+
+    def _full_width(self, data):
+        if self._source_width is None:
+            header = np.frombuffer(data, np.uint8)
+            self._source_width = cv2.imdecode(header, cv2.IMREAD_REDUCED_GRAYSCALE_8).shape[1] * 8
+        return self._source_width
 
 
 def decode_small(data, width):
@@ -189,6 +203,7 @@ def main(args=None):
     ready_after = param('ready_after', 3.0)
     preview_hz = param('preview_hz', 5.0)
     view = param('view', True)
+    measure = param('measure', False)
     log = node.get_logger()
     if not os.path.exists(ffmpeg):
         log.error(f'{ffmpeg} がありません。README の「カメラ」のとおりに置いてください')
@@ -212,9 +227,12 @@ def main(args=None):
     process = subprocess.Popen(
         capture_command(ffmpeg, name, size, fps, video), stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, cwd='/mnt/c', start_new_session=True)
+    vision = VisionPublisher(node) if measure else None
+    if vision:
+        threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
     viewer = None
     if view and (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
-        viewer = Viewer(recording=bool(video))
+        viewer = Viewer(recording=bool(video), tracker=vision and vision.tracker)
     elif view:
         log.warning('画面が無いので、ウィンドウは出しません')
     times = []
@@ -249,6 +267,8 @@ def main(args=None):
                 if len(times) == 1:
                     log.info(f'"{name.strip()}" {size} の取り込みを始めました'
                              + (f'。保存先: {video}' if video else ' (保存なし)'))
+                if vision:
+                    vision.put(now, data)
                 ready = now - times[0] >= ready_after
                 if video and now >= next_ready:
                     next_ready = now + 0.5
@@ -276,6 +296,8 @@ def main(args=None):
     stopped_by_user = stopped_by_user or interrupted.is_set()
     stop.set()
     thread.join(timeout=10.0)
+    if vision:
+        vision.close()
     if thread.is_alive():
         process.kill()  # カメラが止まって 1 コマも来ないとき
         thread.join()
@@ -287,7 +309,8 @@ def main(args=None):
             writer.writerows([i, f'{t:.4f}'] for i, t in enumerate(times))
     rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 0.0
     print(f'{len(times)} コマ、平均 {rate:.1f} fps' + (f': {video}' if video and times else '')
-          + (f' (映したのは {viewer.shown} コマ)' if viewer else ''))
+          + (f' (映したのは {viewer.shown} コマ)' if viewer else '')
+          + (f' (測れたのは {vision.measured} コマ)' if vision else ''))
     if not times:
         print('映像が来ませんでした。ほかのアプリがカメラを使っていないか確かめてください',
               file=sys.stderr)

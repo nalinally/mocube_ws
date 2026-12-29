@@ -14,6 +14,7 @@ rosbag と同じ名前の動画 (real.launch.py record:=true で撮ったもの)
 
 推定は記録したもの (/module_states, /estimate/markers) をそのまま流す。計算し直さない。
 reestimate:=true では、記録した指令・受信・IMU から state_estimator が推定し直したものを流し、
+同じ名前の動画があれば、位置を測って推定に使う (video:=false なら使わない)。
 記録した推定は /recorded/module_states と /recorded/estimate/markers に流す。
 記録した /rosout のテキストログは log_overlay が RViz の左下に出す (記録したときの時刻つき)。
 PlotJuggler は plotjuggler/mocube.xml のレイアウトで開き、.mcap なら再生を待たずにファイルを直接読む
@@ -54,7 +55,8 @@ def _play(context):
                '--clock', '100']
     actions = []
     simulated = {'use_sim_time': True}
-    if LaunchConfiguration('reestimate').perform(context).lower() in ('true', '1'):
+    reestimates = LaunchConfiguration('reestimate').perform(context).lower() in ('true', '1')
+    if reestimates:
         # 推定の結果は、やり直したものと混ざらないように別の名前で流すか、流さない
         command += ['--exclude-regex', '/mocube_[0-9]+/imu/data|/tf', '--remap',
                     '/module_states:=/recorded/module_states',
@@ -71,7 +73,7 @@ def _play(context):
     if LaunchConfiguration('video').perform(context).lower() in ('true', '1'):
         actions.append(Node(
             package='mocube_vision', executable='video_player', output='screen',
-            parameters=[simulated, {'bag': bag}]))
+            parameters=[simulated, {'bag': bag, 'measure': reestimates}]))
     return actions + [TimerAction(
         period=LaunchConfiguration('play_delay'),
         actions=[ExecuteProcess(cmd=command, output='screen')])]
