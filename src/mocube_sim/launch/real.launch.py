@@ -35,9 +35,11 @@ n / no (大文字小文字は問わない) と答えたら、全部消して残�
 import atexit
 from datetime import datetime
 import os
+import re
 import signal
 import subprocess
 import sys
+import time
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
@@ -57,6 +59,8 @@ from mocube_bridge.log_title import discard, find_log_file, rename_with_title, w
 from mocube_estimator.estimator import DEFAULT_ORIGIN_ID
 from mocube_vision.archive import LOG as ARCHIVE_LOG, reserve
 from rclpy.logging import get_logging_directory
+
+STAMP = re.compile(r'\d{8}_\d{6}')
 
 # 記録するトピック。replay.launch.py で推定の結果を見るのに要るもの + 推定の入力
 RECORD_TOPICS = [
@@ -81,6 +85,11 @@ def _imu_topics():
             for device in registry.devices.values() for name in ('data_raw', 'data')]
 
 
+def _executable(package, name):
+    """実行ファイルのパス. ros2 run をはさむと、launch が止める合図が中のプロセスに届かない."""
+    return os.path.join(get_package_prefix(package), 'lib', package, name)
+
+
 def _is_true(context, name):
     return LaunchConfiguration(name).perform(context).lower() in ('true', '1')
 
@@ -98,6 +107,29 @@ def _ask_title(paths):
         return ''
     finally:
         signal.signal(signal.SIGINT, previous)
+
+
+def _wait_saved(name, videos, timeout=30.0):
+    """
+    記録を書き終わるまで待つ.
+
+    launch が先に終わり、rosbag や動画をまだ書いていることがある。書いている途中だと名前を変えられず、消せない。
+    name: 記録の名前に入っている日時。書いているプロセスの引数に入っているので、それが無くなるのを待つ。
+    """
+    deadline = time.monotonic() + timeout
+    told = False
+    while time.monotonic() < deadline:
+        writing = subprocess.run(['pgrep', '-f', name], stdout=subprocess.DEVNULL).returncode == 0
+        # カメラは映像を書き終わったあとに .csv を書く
+        unfinished = any(path.endswith('.mkv') and os.path.exists(path)
+                         and not os.path.exists(path[:-4] + '.csv') for path in videos)
+        if not writing and not unfinished:
+            return
+        if not told:
+            told = True
+            print('記録を書き終わるのを待っています', flush=True)
+        time.sleep(0.2)
+    print('記録を書き終わったことを確かめられませんでした', flush=True)
 
 
 def _start_archive(paths):
@@ -123,6 +155,7 @@ def _name_at_exit(title, bag, device_manager, videos=(), archive=False):
     """
     paths = []
     if bag is not None:
+        _wait_saved(STAMP.search(os.path.basename(bag))[0], videos)
         for path in (bag, os.path.splitext(bag)[0]):
             if os.path.exists(path):
                 paths.append(path)
@@ -178,7 +211,7 @@ def _setup(context, nodes):
             LogInfo(msg=f'rosbag に記録します: {bag}'),
             # 止めたあと .mcap を移すので、SIGTERM までの猶予を長めにとる
             ExecuteProcess(
-                cmd=['ros2', 'run', 'mocube_sim', 'bag_recorder', bag, *RECORD_TOPICS,
+                cmd=[_executable('mocube_sim', 'bag_recorder'), bag, *RECORD_TOPICS,
                      *_imu_topics()],
                 output='screen', sigterm_timeout='20'),
         ]
@@ -192,7 +225,7 @@ def _setup(context, nodes):
         if _is_true(context, 'screen'):
             videos += [stem + '_PC.mkv', stem + '_PC.csv']
             actions.append(ExecuteProcess(
-                cmd=['ros2', 'run', 'mocube_vision', 'screen_recorder', stem + '_PC.mkv'],
+                cmd=[_executable('mocube_vision', 'screen_recorder'), stem + '_PC.mkv'],
                 output='screen', sigterm_timeout='20'))
     # ros2 launch のプロセスが終わるとき (全部のプロセスが止まったあと) に呼ばれる
     atexit.register(
