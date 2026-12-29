@@ -29,6 +29,9 @@
 #   memo   : 落書き用
 #   calib  : IMU の初期化 (1 台につき 1 回。結果は config/imu_calibration.json に残る)。real の launch を動かしたまま使う
 #            上 = 水平に置いて実行 (つながっている全モジュール) / 下 = b 面を下に傾けて実行 (ids のモジュールだけ。f 面を下にするなら mode: 1)
+#   camera : カメラの映像を見る (録画しない)。全モジュールの位置が決まると、位置を測って real の推定に渡す
+#            real の launch を record:=true で動かすときは、launch がカメラを開くので使わない (カメラは同時に 1 つだけ)。
+#            先に開いていたら Ctrl+C で止める
 #
 # 実行してほしいコマンドは「入力済み・未実行」にしてあるので、Enter で実行する。
 
@@ -125,6 +128,13 @@ tmux send-keys -t "$CALIB_LEVEL" \
 tmux send-keys -t "$CALIB_LEFT" "# 2. l 面を下にして置いて、2 秒以上待ってから Enter (ids は l 面を下にしたモジュール)" Enter
 tmux send-keys -t "$CALIB_LEFT" \
     'ros2 service call /calibrate_imu mocube_msgs/srv/CalibrateImu "{mode: 3, ids: [4]}"'
+
+# ---- camera ----
+CAMERA=$(tmux new-window -t "$SESSION" -n camera -c "$WS" -P -F '#{pane_id}')
+tmux send-keys -t "$CAMERA" "source install/setup.bash && clear" Enter
+tmux send-keys -t "$CAMERA" "# 映像を見るだけ (録画しない)。real を record:=true で動かすときは、先に Ctrl+C で止める" Enter
+tmux send-keys -t "$CAMERA" \
+    "ros2 run mocube_vision camera --ros-args -p record:=false -p measure:=true"
 
 tmux select-window -t "$SESSION:claude"
 if [ -n "${TMUX:-}" ]; then
