@@ -19,6 +19,7 @@ Wi-Fi (UDP) で PC 上の ROS 2 ノードとつながります。
 | 変形計画 | [src/mocube_planner/README.md](src/mocube_planner/README.md) | 変形の計画づくりと実行 (plan, plan_executor)、実機なしでの試し方 |
 | 1 手の実行 | [src/mocube_executor/README.md](src/mocube_executor/README.md) | move_server ノード: 1 手を実行する action サーバ、止め方の決まり、異常時の動き |
 | シミュレータ | [src/mocube_sim/README.md](src/mocube_sim/README.md) | module_sim ノード: device_manager と実機の代わりに、サーボ指令から本当の位置を動かして `/modules` を出す |
+| 画像での測定 | [src/mocube_vision/README.md](src/mocube_vision/README.md) | 動画から、モジュールが 1 マスのうちどこまで進んだかと傾きを測り、rosbag の推定と比べる |
 | メッセージ定義 | [src/mocube_msgs/README.md](src/mocube_msgs/README.md) | `/modules`, `/servo_commands`, `/module_states` の各フィールドの意味 |
 
 ## WSL2 (mirrored) での DDS の設定
@@ -52,12 +53,13 @@ mocube_ws/
 │   ├── fastdds_wsl_mirrored.xml # Fast DDS の設定 (上の「WSL2 (mirrored) での DDS の設定」を参照)
 │   ├── module_ids.json          # モジュールの MAC -> ID の対応表 (device_manager が読み書きする。git で管理)
 │   └── imu_calibration.json     # IMU の取り付けの傾き (calibrate_imu を呼ぶと state_estimator が書く)
-└── src/                         # ROS 2 パッケージ (mocube_sim 以外は git submodule)
+└── src/                         # ROS 2 パッケージ (mocube_sim と mocube_vision 以外は git submodule)
     ├── mocube_bridge/           # device_manager ノード (Python)
     ├── mocube_estimator/        # state_estimator ノード (位置推定, Python)
     ├── mocube_planner/          # 変形計画と plan_executor ノード (Python)
     ├── mocube_executor/         # 1 手を実行する move_server ノード (Python)
     ├── mocube_sim/              # device_manager と実機の代わりのシミュレータ module_sim、RViz 表示と launch (Python)
+    ├── mocube_vision/           # 動画からモジュールの位置と傾きを測る (Python)
     └── mocube_msgs/             # メッセージ定義
 ```
 
