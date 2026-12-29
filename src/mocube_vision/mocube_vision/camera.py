@@ -14,12 +14,17 @@ Windows の ffmpeg.exe を WSL から起動し、カメラの JPEG をそのま�
 (4K は毎秒 20 MB ほどあり、制御の通信の邪魔になるため)。
 ウィンドウに今の映像を映す (view:=false で出さない)。止めるときは Ctrl+C か、ウィンドウで q。
 ウィンドウを × で閉じたときは、映すのだけをやめて保存は続ける。
+
+real.launch.py record:=true は、保存先を output:=<拡張子なしのパス> で渡して起動する。
+最初のコマから ready_after 秒たつまで /recording/ready に false、そのあと true を 0.5 秒ごとに出す
+(コマが来なくなれば出なくなる)。move_server はこれが true の間だけ手を始める。
 """
 
 import csv
 import datetime
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -99,9 +104,9 @@ class Viewer:
         self._latest = None
         self._new = threading.Condition()
 
-    def show(self, data, elapsed, rate):
+    def show(self, data, elapsed, rate, wait=False):
         with self._new:
-            self._latest = (data, elapsed, rate)
+            self._latest = (data, elapsed, rate, wait)
             self._new.notify()
 
     def run(self, finished):
@@ -145,9 +150,10 @@ def decode_small(data, width):
     return image
 
 
-def draw_status(image, recording, elapsed, rate):
-    """左上に、保存中かどうかと、経過時間、1 秒あたりのコマ数を書く."""
-    text = f'{"REC" if recording else "LIVE"} {int(elapsed) // 60:02d}:{int(elapsed) % 60:02d}'
+def draw_status(image, recording, elapsed, rate, wait=False):
+    """左上に、保存中かどうかと、始めの待ち時間 (WAIT) かどうかと、経過時間、1 秒あたりのコマ数を書く."""
+    state = ('REC' if recording else 'LIVE') + (' WAIT' if wait else '')
+    text = f'{state} {int(elapsed) // 60:02d}:{int(elapsed) % 60:02d}'
     text += f'  {rate:.0f} fps'
     scale = image.shape[1] / 1280
     place = (int(20 * scale), int(45 * scale))
@@ -160,8 +166,14 @@ def draw_status(image, recording, elapsed, rate):
 def main(args=None):
     import rclpy
     from rclpy.node import Node
+    from rclpy.signals import SignalHandlerOptions
     from sensor_msgs.msg import CompressedImage
-    rclpy.init(args=args)
+    from std_msgs.msg import Bool
+    # ros2 launch では Ctrl+C が 2 重に届く。2 回目で保存の途中に止まらないよう、自分で受ける
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    interrupted = threading.Event()
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: interrupted.set())
     node = Node('camera')
 
     def param(name, default):
@@ -173,6 +185,8 @@ def main(args=None):
     title = param('title', 'camera')
     folder = param('folder', HOME + '/Videos/mocube')
     record = param('record', True)
+    output = param('output', '')
+    ready_after = param('ready_after', 3.0)
     preview_hz = param('preview_hz', 5.0)
     view = param('view', True)
     log = node.get_logger()
@@ -183,15 +197,17 @@ def main(args=None):
         name = find_camera(list_devices(ffmpeg), text)
         video = None
         if record:
-            stem = f'{re.sub(r"[^0-9A-Za-z_ぁ-んァ-ヶー一-龠-]", "_", title)}_'
-            stem = os.path.join(folder, stem + f'{datetime.datetime.now():%Y%m%d_%H%M%S}')
+            title = f'{re.sub(r"[^0-9A-Za-z_ぁ-んァ-ヶー一-龠-]", "_", title)}_'
+            title += f'{datetime.datetime.now():%Y%m%d_%H%M%S}'
+            stem = output or os.path.join(folder, title)
             video = windows_path(stem + '.mkv')
-            os.makedirs(folder, exist_ok=True)
+            os.makedirs(os.path.dirname(stem), exist_ok=True)
     except (LookupError, ValueError) as e:
         log.error(str(e))
         return 1
 
     publisher = node.create_publisher(CompressedImage, '/camera/image/compressed', 1)
+    ready_publisher = node.create_publisher(Bool, '/recording/ready', 1)
     # 端末の Ctrl+C が ffmpeg に直接届かないように分け、'q' を送って書き終わらせる
     process = subprocess.Popen(
         capture_command(ffmpeg, name, size, fps, video), stdin=subprocess.PIPE,
@@ -206,7 +222,7 @@ def main(args=None):
 
     def publish_preview(data, now):
         small = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
-        if small is None or not rclpy.ok():
+        if small is None:
             return
         message = CompressedImage()
         message.header.stamp.sec = int(now)
@@ -214,14 +230,10 @@ def main(args=None):
         message.header.frame_id = 'camera'
         message.format = 'jpeg'
         message.data = cv2.imencode('.jpg', small)[1].tobytes()
-        try:
-            publisher.publish(message)
-        except Exception:  # noqa: B902  Ctrl+C と重なると、確かめた直後に使えなくなることがある
-            if rclpy.ok():
-                raise
+        publisher.publish(message)
 
     def capture():
-        next_preview = 0.0
+        next_preview = next_ready = 0.0
         asked = False
         try:
             for data in read_jpegs(process.stdout):
@@ -237,10 +249,14 @@ def main(args=None):
                 if len(times) == 1:
                     log.info(f'"{name.strip()}" {size} の取り込みを始めました'
                              + (f'。保存先: {video}' if video else ' (保存なし)'))
+                ready = now - times[0] >= ready_after
+                if video and now >= next_ready:
+                    next_ready = now + 0.5
+                    ready_publisher.publish(Bool(data=ready))
                 if viewer:
                     recent = times[-25:]
                     rate = (len(recent) - 1) / max(recent[-1] - recent[0], 1e-3)
-                    viewer.show(data, now - times[0], rate)
+                    viewer.show(data, now - times[0], rate, bool(video) and not ready)
                 if preview_hz > 0 and now >= next_preview:
                     next_preview = now + 1.0 / preview_hz
                     publish_preview(data, now)
@@ -250,17 +266,14 @@ def main(args=None):
     thread = threading.Thread(target=capture, daemon=True)
     thread.start()
     stopped_by_user = False
-    try:
-        if viewer:
-            try:
-                stopped_by_user = viewer.run(lambda: finished.is_set() or not rclpy.ok())
-            except cv2.error as e:
-                log.error(f'ウィンドウを出せませんでした。取り込みは続けます: {e}')
-        while not stopped_by_user and rclpy.ok() and not finished.wait(0.2):
-            pass
-    except KeyboardInterrupt:
-        stopped_by_user = True
-    stopped_by_user = stopped_by_user or not rclpy.ok()
+    if viewer:
+        try:
+            stopped_by_user = viewer.run(lambda: finished.is_set() or interrupted.is_set())
+        except cv2.error as e:
+            log.error(f'ウィンドウを出せませんでした。取り込みは続けます: {e}')
+    while not (stopped_by_user or interrupted.is_set() or finished.wait(0.2)):
+        pass
+    stopped_by_user = stopped_by_user or interrupted.is_set()
     stop.set()
     thread.join(timeout=10.0)
     if thread.is_alive():

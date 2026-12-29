@@ -6,7 +6,8 @@
              PlotJuggler (plotjuggler:=true のときだけ。plotjuggler/mocube.xml のレイアウトで開き、
              「Start Streaming?」に Yes で ROS2 Topic Subscriber を始める。topic は /modules で OK),
              plan_executor (run_plan:=true のとき、plan_delay 秒後),
-             rosbag の記録 (record:=true のとき)
+             rosbag の記録 (record:=true のとき),
+             カメラの録画と画面録画 (record:=true のとき。video:=false・screen:=false でやめる)
 
   ros2 launch mocube_sim real.launch.py
   ros2 launch mocube_sim real.launch.py record:=true                       # rosbag に記録
@@ -16,11 +17,15 @@
   ros2 launch mocube_sim real.launch.py origin_id:=1                        # 原点を ID1 に (既定は ID3)
 
 rosbag は <bag_dir>/<年月日_時分秒>.mcap に記録する (ディレクトリにせず 1 ファイル)。
-Ctrl+C で全部が止まったあと、端末でタイトルを聞き、次の 2 つの名前の先頭に <タイトル>_ をつける
+動画は video_dir (Windows のフォルダ) に同じ日時の名前で置く。カメラの最初のコマから 3 秒たつまで、
+move_server は手を始めない (止まっている映像を残すため)。全サーボの脱力はいつでも効く。
+Ctrl+C で全部が止まったあと、端末でタイトルを聞き、次の名前の先頭に <タイトル>_ をつける
 (title:= を渡せば聞かずにそれをつける。空のまま Enter・Ctrl+C・Ctrl+D ならつけない)。
-n / no (大文字小文字は問わない) と答えたら、2 つとも消して残さない。
+n / no (大文字小文字は問わない) と答えたら、全部消して残さない。
   - rosbag: <bag_dir>/<タイトル>_<年月日_時分秒>.mcap
   - device_manager のログ: ~/.ros/log/<タイトル>_python3_<pid>_<時刻>.log
+  - カメラ: <video_dir>/<タイトル>_<年月日_時分秒>.mkv と .csv (各コマの時刻)
+  - 画面録画: <video_dir>/<タイトル>_<年月日_時分秒>_PC.mkv と .csv
 
 記録した rosbag は replay.launch.py で RViz に流して見られる。PlotJuggler でも .mcap を直接開ける。
 """
@@ -41,7 +46,7 @@ from launch.actions import (
     TimerAction,
 )
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from mocube_bridge.device_registry import DeviceRegistry, workspace_device_file
@@ -90,12 +95,13 @@ def _ask_title(paths):
         signal.signal(signal.SIGINT, previous)
 
 
-def _name_at_exit(title, bag, device_manager):
+def _name_at_exit(title, bag, device_manager, videos=()):
     """
-    終了時 (atexit)、launch が全部止まったあとで rosbag と device_manager のログにタイトルをつける.
+    終了時 (atexit)、launch が全部止まったあとで rosbag・動画・device_manager のログにタイトルをつける.
 
     bag: 記録した .mcap のパス (記録しないなら None)。分割されたときはディレクトリになっている。
     device_manager: device_manager の Node。pid からログファイルを探す。
+    videos: 動画とその時刻の .csv のパス (撮れていないものは飛ばす)。
     """
     paths = []
     if bag is not None:
@@ -103,6 +109,7 @@ def _name_at_exit(title, bag, device_manager):
             if os.path.exists(path):
                 paths.append(path)
                 break
+    paths += [path for path in videos if os.path.exists(path)]
     if device_manager.process_details:
         log = find_log_file(get_logging_directory(), device_manager.process_details['pid'])
         if log is not None:
@@ -138,10 +145,12 @@ def _setup(context, nodes):
         parameters=[{'current_limit': int(LaunchConfiguration('current_limit').perform(context))}])
     actions = [device_manager]
     bag = None
+    videos = []
     if _is_true(context, 'record'):
         bag_dir = os.path.abspath(os.path.expanduser(
             LaunchConfiguration('bag_dir').perform(context)))
-        bag = os.path.join(bag_dir, datetime.now().strftime('%Y%m%d_%H%M%S') + '.mcap')
+        name = datetime.now().strftime('%Y%m%d_%H%M%S')
+        bag = os.path.join(bag_dir, name + '.mcap')
         actions += [
             LogInfo(msg=f'rosbag に記録します: {bag}'),
             # 止めたあと .mcap を移すので、SIGTERM までの猶予を長めにとる
@@ -150,9 +159,21 @@ def _setup(context, nodes):
                      *_imu_topics()],
                 output='screen', sigterm_timeout='20'),
         ]
+        stem = os.path.join(LaunchConfiguration('video_dir').perform(context), name)
+        if _is_true(context, 'video'):
+            videos += [stem + '.mkv', stem + '.csv']
+            actions.append(Node(
+                package='mocube_vision', executable='camera', output='screen',
+                sigterm_timeout='20', parameters=[{'output': stem}]))
+        if _is_true(context, 'screen'):
+            videos += [stem + '_PC.mkv', stem + '_PC.csv']
+            actions.append(ExecuteProcess(
+                cmd=['ros2', 'run', 'mocube_vision', 'screen_recorder', stem + '_PC.mkv'],
+                output='screen', sigterm_timeout='20'))
     # ros2 launch のプロセスが終わるとき (全部のプロセスが止まったあと) に呼ばれる
     atexit.register(
-        _name_at_exit, LaunchConfiguration('title').perform(context), bag, device_manager)
+        _name_at_exit, LaunchConfiguration('title').perform(context), bag, device_manager,
+        videos)
     return actions + nodes
 
 
@@ -175,7 +196,12 @@ def generate_launch_description():
             }]),
         Node(
             package='mocube_executor', executable='move_server', output='screen',
-            parameters=[{'up_speed_ratio': up_speed_ratio}]),
+            parameters=[{
+                'up_speed_ratio': up_speed_ratio,
+                'require_recording': ParameterValue(PythonExpression([
+                    "'", LaunchConfiguration('record'), "'.lower() in ('true', '1') and '",
+                    LaunchConfiguration('video'), "'.lower() in ('true', '1')"]), value_type=bool),
+            }]),
         Node(
             package='mocube_sim', executable='estimate_viz', output='screen',
             parameters=[{
@@ -238,8 +264,17 @@ def generate_launch_description():
             'bag_dir', default_value='~/.ros/mocube/bags',
             description='rosbag を置くディレクトリ。この直下に <日時>.mcap を置く'),
         DeclareLaunchArgument(
+            'video', default_value='true',
+            description='record:=true のとき、カメラも録画するか。録画の準備ができるまで手を始めない'),
+        DeclareLaunchArgument(
+            'screen', default_value='true',
+            description='record:=true のとき、Windows の画面全体も録画するか'),
+        DeclareLaunchArgument(
+            'video_dir', default_value='/mnt/c/Users/obama/Videos/mocube',
+            description='動画を置く Windows のフォルダ'),
+        DeclareLaunchArgument(
             'title', default_value='',
-            description='rosbag と device_manager のログの名前につけるタイトル。空なら終了時に聞く'),
+            description='rosbag・動画・device_manager のログの名前につけるタイトル。空なら終了時に聞く'),
 
         OpaqueFunction(function=_setup, kwargs={'nodes': nodes}),
     ])

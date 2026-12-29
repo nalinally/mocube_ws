@@ -28,6 +28,7 @@ setup(
     entry_points={
         'console_scripts': [
             'camera = mocube_vision.camera:main',
+            'screen_recorder = mocube_vision.screen_recorder:main',
             'track_video = mocube_vision.track_video:main',
             'compare_bag = mocube_vision.compare_bag:main',
         ],
